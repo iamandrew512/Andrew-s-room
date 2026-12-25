@@ -296,6 +296,116 @@ def room(glow=(.3, 6.3), window=None, lamp=None, hearth=False, drapes=(-1, 1)):
 CENTER = Vector((0, -2.1, 0))
 
 
+def wall_features(r, far):
+    """牆上每個方向都有不同的東西，鏡頭繞到哪都認得出位置；中間留白。角度 90=正面鏡頭看到的那面牆。"""
+    glow = sb.emis("pane_glow", (1.0, .86, .55), .5)
+    arc = lambda cx, cz, a, b, n=24, t0=0, t1=math.pi: [(cx + a * math.cos(t), cz + b * math.sin(t)) for t in (t0 + (t1 - t0) * i / n for i in range(n + 1))]
+
+    def side(deg):
+        M = Matrix.Translation(CENTER) @ Matrix.Rotation(math.radians(deg - 90), 4, "Z") @ Matrix.Translation((0, r - .25, 0))
+        def line(pts, w, mat=far, dy=0):
+            limb([M @ Vector((x, dy, z)) for x, z in pts], [w] * len(pts), mat)
+        def fill(pts, mat=far, dy=0):
+            sb.mesh("tracery", [M @ Vector((x, dy, z)) for x, z in pts], [tuple(range(len(pts)))], mat)
+        return line, fill
+
+    # 花窗：一大一小
+    for deg, k in ((112, 1.0), (238, .8)):
+        line, _ = side(deg)
+        b = 5.6
+        for q in (1.5 * k, 1.25 * k):
+            line([(q, b)] + arc(0, b + 2.6 * k, q, 1.25 * q) + [(-q, b), (q, b)], .05)
+        for sx in (-.62 * k, .62 * k):
+            line(arc(sx, b + 1.9 * k, .6 * k, .85 * k), .035)
+        line([(0, b), (0, b + 2 * k)], .035)
+        for i in range(6):
+            t = math.tau * i / 6
+            line(arc(.24 * k * math.cos(t), b + 3.35 * k + .24 * k * math.sin(t), .22 * k, .22 * k, 16, 0, math.tau), .025)
+    # 拱門：木板門、鐵鉸鏈、門上小窗
+    line, fill = side(25)
+    line([(1.45, 2.4)] + arc(0, 6.4, 1.45, 1.5) + [(-1.45, 2.4)], .09)
+    line([(1.2, 2.4)] + arc(0, 6.4, 1.2, 1.25) + [(-1.2, 2.4)], .035)
+    for x in (-.72, -.24, .24, .72):
+        line([(x, 2.4), (x, 6.4 + 1.2 * math.sqrt(1 - (x / 1.2) ** 2))], .022)
+    for z in (4.0, 6.3):
+        line([(-1.2, z), (-.3, z), (-.1, z + .14), (.05, z), (-.1, z - .14), (-.3, z)], .035)
+    line(arc(.85, 4.9, .13, .13, 16, 0, math.tau), .03)
+    # 酒架：三層瓶子
+    line, fill = side(168)
+    rng = random.Random(6)
+    for z in (4.7, 6.1, 7.5):
+        line([(-2.0, z), (2.0, z)], .05)
+        x = -1.8
+        while x < 1.7:
+            w, h = rng.uniform(.12, .2), rng.uniform(.55, .95)
+            if rng.random() < .78:
+                fill([(x - w, z), (x + w, z), (x + w, z + h * .58), (x + w * .35, z + h * .72), (x + w * .35, z + h), (x - w * .35, z + h), (x - w * .35, z + h * .72), (x - w, z + h * .58)])
+            x += w * 2 + rng.uniform(.10, .3)
+    line([(-2.0, 3.0), (-2.0, 8.9), (0, 9.4), (2.0, 8.9), (2.0, 3.0)], .06)
+    # 壁爐：石拱、爐火、壁爐台
+    line, fill = side(302)
+    line([(1.5, 2.4), (1.5, 5.4), (-1.5, 5.4), (-1.5, 2.4)], .11)
+    line([(-1.95, 5.62), (1.95, 5.62)], .10)
+    line([(1.1, 2.4)] + arc(0, 3.9, 1.1, .95) + [(-1.1, 2.4)], .05)
+    fill([(1.05, 2.4)] + arc(0, 3.9, 1.05, .9) + [(-1.05, 2.4)], glow, .05)
+    line([(-1.2, 5.7), (-.95, 13)], .05)
+    line([(1.2, 5.7), (.95, 13)], .05)
+    for x, h in ((-1.3, .5), (-1.0, .32), (1.2, .42)):
+        line([(x, 5.7), (x, 5.7 + h)], .045)
+
+
+def grove():
+    """可以環繞的夜路：四周都有樹、霧、遠山；月亮在一邊，剛離開的酒館在另一邊。"""
+    forest(moon=(-3, 27), near=False)
+    ink = sb.M_("ground")
+    for o in list(bpy.data.objects):
+        if o.name.startswith("scroll_tree"):
+            bpy.data.objects.remove(o)
+    rng = random.Random(21)
+    c = Vector((.7, 0, 0))
+    before = set(bpy.data.objects)
+    for i, deg in enumerate((12, 50, 118, 150, 196, 232, 262, 312, 338)):
+        d = (11.5, 17, 13, 20, 12, 18, 14, 12, 19)[i]
+        a = math.radians(deg)
+        tree(c.x + d * math.cos(a), c.y + d * math.sin(a), rng.uniform(12, 15), rng.uniform(.3, .4), 60 + i, rng.uniform(-.12, .12))
+    far = sb.emis("hill_far", (.25, .185, .10))
+    for d, base, amp, seed in ((52, 2.6, 2.2, 1), (40, 1.2, 1.3, 2)):                       # 遠山，繞一整圈
+        g = random.Random(seed)
+        ph = [(g.randint(2, 9), g.uniform(0, 6.28), g.uniform(.3, 1)) for _ in range(5)]
+        n = 180
+        top = [base + amp * sum(w * math.sin(k * math.tau * i / n + q) for k, q, w in ph) / 2.2 for i in range(n)]
+        ring = [(c.x + d * math.cos(math.tau * i / n), c.y + d * math.sin(math.tau * i / n)) for i in range(n)]
+        v = [(x, y, -6) for x, y in ring] + [(x, y, max(z, .3)) for (x, y), z in zip(ring, top)]
+        sb.mesh("hill_ring", v, [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], far if d > 45 else sb.emis("hill_near", (.17, .125, .066)))
+    # 酒館：兩人剛走出來的地方，窗裡有燈
+    M = Matrix.Translation((25, -9, FLOOR)) @ Matrix.Rotation(math.radians(70), 4, "Z")
+    dark, lamp = sb.emis("hill_inn", (.10, .073, .038)), sb.emis("lamp_window", (1.0, .84, .48))
+    q = lambda pts, mat, dy=0: sb.mesh("inn", [M @ Vector((x, dy, z)) for x, z in pts], [tuple(range(len(pts)))], mat)
+    for dy in (0, -4):
+        q([(-4, -2), (4, -2), (4, 3.6), (4.7, 3.4), (.6, 8.4), (-.2, 8.4), (-4.7, 3.4), (-4, 3.6)], dark, dy)
+        q([(2.0, 5.5), (2.7, 5.5), (2.7, 8.8), (2.0, 8.8)], dark, dy)
+    for sgn in (.06, -4.06):
+        for x, z, w, h in ((-2.4, 1.4, .55, .9), (2.3, 1.4, .55, .9), (0, 4.9, .45, .8)):
+            q([(x - w, z)] + [(x + w, z)] + [(x + w * math.cos(t), z + h + w * math.sin(t)) for t in (math.pi * i / 10 for i in range(11))], lamp, sgn)
+        q([(-.6, -1), (.6, -1), (.6, 2.0), (0, 2.6), (-.6, 2.0)], sb.emis("hill_door", (.045, .032, .017)), sgn)
+    # 路邊的木籬笆，斷斷續續
+    for deg in list(range(200, 262, 5)) + list(range(28, 70, 5)):
+        a = math.radians(deg)
+        x, y = c.x + 9.2 * math.cos(a), c.y + 9.2 * math.sin(a)
+        h = rng.uniform(1.0, 1.5)
+        limb([(x, y, FLOOR - .2), (x + rng.uniform(-.1, .1), y, FLOOR + h)], [.07, .045], ink)
+        b = math.radians(deg + 5)
+        if rng.random() < .8:
+            limb([(x, y, FLOOR + .75), (c.x + 9.2 * math.cos(b), c.y + 9.2 * math.sin(b), FLOOR + .7 + rng.uniform(-.1, .1))], [.035, .03], ink)
+    for n in bpy.context.scene.world.node_tree.nodes:              # 月亮只留一顆，別疊出蛋形
+        if n.type == "MAP_RANGE":
+            n.inputs["From Min"].default_value, n.inputs["From Max"].default_value = 2, 3
+    ramp = next(n for n in bpy.context.scene.world.node_tree.nodes if n.type == "VALTORGB").color_ramp   # 背月的天空也要夠亮，剪影才看得見
+    for el in ramp.elements:
+        k = min(max((el.position - .1) / .9, 0), 1)
+        el.color = (.105 + .125 * k, .073 + .09 * k, .034 + .043 * k, 1)
+
+
 def arena():
     """可以環繞拍攝的酒館：牆是一整圈，背光永遠在鏡頭對面。"""
     clear()
@@ -303,7 +413,7 @@ def arena():
     mat = lit("wallp", (.90, .70, .40), .34, .45, (1, 1, .55), .006)
     n, r = 96, 13.0
     ring = [(CENTER.x + r * math.cos(math.tau * i / n), CENTER.y + r * math.sin(math.tau * i / n)) for i in range(n)]
-    verts = [(x, y, z) for z in (-8, 22) for x, y in ring]
+    verts = [(x, y, z) for z in (-8, 46) for x, y in ring]
     o = sb.mesh("backwall", verts, [((i + 1) % n, i, n + i, n + (i + 1) % n) for i in range(n)], mat)   # 法線朝內
     o.data.shade_smooth()
     dark = craft.black()
@@ -311,17 +421,7 @@ def arena():
     sb.mesh("wainscot", low, [((i + 1) % n, i, n + i, n + (i + 1) % n) for i in range(n)], dark)
     sb.mesh("floor", low[:n], [tuple(range(n))], dark).location.z = 8 + FLOOR
     far = craft.sheer(.55, "tracery")
-    for deg in (25, 118, 205, 292):                              # 四面都有花窗，繞過去才有參照
-        M = Matrix.Translation(CENTER) @ Matrix.Rotation(math.radians(deg - 90), 4, "Z") @ Matrix.Translation((0, r - .25, 0))
-        b = 5.6
-        curves = [([(q, 0, b)] + [(q * math.cos(a), 0, b + 2.6 + q * 1.25 * math.sin(a)) for a in (math.pi * i / 24 for i in range(25))]
-                   + [(-q, 0, b), (q, 0, b)], .05) for q in (1.5, 1.25)]
-        curves += [([(sx + .6 * math.cos(a), 0, b + 1.9 + .85 * math.sin(a)) for a in (math.pi * i / 16 for i in range(17))], .035) for sx in (-.62, .62)]
-        curves += [([(0, 0, b), (0, 0, b + 2)], .035)]
-        curves += [([(.24 * math.cos(math.tau * k / 6) + .22 * math.cos(t), 0, b + 3.35 + .24 * math.sin(math.tau * k / 6) + .22 * math.sin(t))
-                     for t in (math.tau * i / 16 for i in range(17))], .025) for k in range(6)]
-        for pts, w in curves:
-            limb([M @ Vector(q) for q in pts], [w] * len(pts), far)
+    wall_features(r, far)
     for x, y, z in ((-5.2, 3.4, 8.8), (5.4, 2.6, 9.3), (6.0, -7.0, 8.7), (-5.6, -6.8, 9.2)):
         hanging(x, y, z, 14)
     table(0)
@@ -396,6 +496,8 @@ def villager(src, kind):
             strand(630 + 50 * math.cos(a), 716 - 56 * math.sin(a), 24 + 16 * math.cos(a), rng.uniform(50, 118), 9)
         add([(604, 672, 0), (650, 660, 0), (684, 700, 0)], (16, 26, 26), "head", deep)
         add([(645, 850, 0), (658, 985, 0), (670, 1130, 0)], (50, 44, 50), "spine", cloth, squash=.6)
+    import faces
+    faces.snug(rig, 0 if kind in ("lady", "cloak") else 4)
     return rig
 
 

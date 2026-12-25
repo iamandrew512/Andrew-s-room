@@ -286,7 +286,13 @@ def load():
             TEMPLATE_M[o.name] = o.matrix_world.copy()
             lib.objects.link(o)
             bpy.context.scene.collection.objects.unlink(o)
-    return rig, make_apprentice(rig)
+    import faces
+    xc = make_apprentice(rig)
+    faces.build(rig)
+    faces.build(xc, young=True)
+    faces.snug(rig)
+    faces.snug(xc)
+    return rig, xc
 
 
 def noise2(h, w, seed, cells=6):
