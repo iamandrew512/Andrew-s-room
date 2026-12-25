@@ -18,7 +18,7 @@ OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 VOICE = {
     "旁白": ("zh-TW-HsiaoChenNeural", "+8%", "+0Hz"),
     "小菜": ("zh-TW-YunJheNeural", "+18%", "+12Hz"),      # 又急又快
-    "老達": ("zh-TW-YunJheNeural", "-8%", "-14Hz"),       # 慢、沉
+    "達叔": ("zh-TW-YunJheNeural", "-8%", "-14Hz"),       # 慢、沉
     "朋友": ("zh-TW-HsiaoYuNeural", "+0%", "-2Hz"),
 }
 

@@ -410,7 +410,7 @@ def refine_leads(master, xc):
     sleeves(xc, rng, .85)
     sleeves(master, rng, 1.0)
     H = lambda pts, k=1: [(625 + p[0], 724 + p[1], *p[2:]) for p in pts]
-    # 老達：豎領、層疊披肩
+    # 達叔：豎領、層疊披肩
     ink = black()
     sb.attach(cutout([(618, 868), (586, 822), (590, 770, 1), (628, 808), (668, 818), (716, 752, 1), (738, 812), (724, 880)], .3, ink, .08), master, "chest")
     cape = [(620, 830), (570, 880), (528, 960), (506, 1040)] + ragged(506, 838, 1050, rng, 130, 24)[::-1] \

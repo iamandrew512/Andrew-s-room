@@ -267,7 +267,7 @@ TEMPLATES, TEMPLATE_M = {}, {}
 
 
 def load():
-    """載入主場景，回傳 (老達, 小菜)；清掉紙牌、薄紗與原本的觀眾。"""
+    """載入主場景，回傳 (達叔, 小菜)；清掉紙牌、薄紗與原本的觀眾。"""
     bpy.ops.wm.open_mainfile(filepath=BLEND)
     bpy.context.scene.cycles.samples = 16
     remove([o for o in bpy.data.objects if o.type == "EMPTY" and o.name.startswith("card")])
@@ -515,7 +515,7 @@ def diamond(cx, cy, r, y, mat, name):
 
 
 def cutwork(rig):
-    """老達披肩與朋友披肩上的鏤空刻紋（像紙雕透光）。"""
+    """達叔披肩與朋友披肩上的鏤空刻紋（像紙雕透光）。"""
     glow = emis("cutwork", (0.62, 0.49, 0.27))
     for row, (py, n, r) in enumerate(((962, 7, .035), (925, 6, .022))):
         for i in range(n):
@@ -544,7 +544,7 @@ def coin(px, py, r, depth):
 
 
 def big_hand(master, fist=False, ox=0.0, oy=0.0, s=1.0, depth=-2.0):
-    """手部特寫。第 2、6 鏡共用同一角度；老達有排釦袖口，小菜是破布袖。"""
+    """手部特寫。第 2、6 鏡共用同一角度；達叔有排釦袖口，小菜是破布袖。"""
     ink, deep, cloth = M_("ink"), M_("ink_deep"), M_("cloth")
 
     def T(x, y):
@@ -732,9 +732,9 @@ def shot4():
     mug(120, 1348)
     mug(730, 1348)
     mug(890, 1352)
-    save(write(render("s4"), [("過幾天，小菜跟老達去聚會。", 46, 540, 330, DIM),
-                              ("老達不急，等大家聊完才開口：", 46, 540, 400, DIM)]
-               + subs("「欸，我有一招練超久的，", "你們幫我看一下。」")), "4_老達開口")
+    save(write(render("s4"), [("過幾天，小菜跟達叔去聚會。", 46, 540, 330, DIM),
+                              ("達叔不急，等大家聊完才開口：", 46, 540, 400, DIM)]
+               + subs("「欸，我有一招練超久的，", "你們幫我看一下。」")), "4_達叔開口")
 
 
 def shot5():
@@ -847,22 +847,22 @@ def shot8():
     arm(xc, "R", (850, 1270), (830, 1380), depth=-0.5)
     aim(master, "head", 450, 580)
     save(write(render("s8"), [("小菜：「同一招，為什麼差這麼多？」", 48, 540, 300, CREAM),
-                              ("老達：「你開始的時候，他們知道嗎？」", 48, 540, 380, CREAM),
+                              ("達叔：「你開始的時候，他們知道嗎？」", 48, 540, 380, CREAM),
                               ("小菜：「……他們在聊天。」", 48, 540, 460, DIM)]
-               + subs("老達：「對啊，他們都還沒準備好，", "你就變完了。」")), "8_回家路上")
+               + subs("達叔：「對啊，他們都還沒準備好，", "你就變完了。」")), "8_回家路上")
 
 
 def shot9():
     master, xc = load()
     xx = 640 + 110 * (1 - POSE)
     road(master, xc, 380, xx)
-    if POSE:                                        # 不自覺往老達靠近一步
+    if POSE:                                        # 不自覺往達叔靠近一步
         aim(xc, "spine", xx - 28, 1200, -0.5)
         aim(xc, "head", xx - 95, 960, -0.5)
     arm(xc, "L", (xx - 80, 1255), (xx - 130, 1240 + 90 * (1 - POSE)), depth=-0.5)
     arm(xc, "R", (xx + 60, 1280), (xx + 50, 1390), depth=-0.5)
     img = render("s9", frame=(470, 990, 1560))
-    save(write(img, [("老達：「要先在他們心裡建立期待，」", 46, 540, 290, DIM),
+    save(write(img, [("達叔：「要先在他們心裡建立期待，」", 46, 540, 290, DIM),
                      ("觀眾有了期待，", 112, 540, 430, CREAM), ("自然就會靠過來。", 112, 540, 570, CREAM),
                      ("觀念取自 Darwin Ortiz《Strong Magic》", 36, 540, 1490, CREAM)]), "9_靠過來")
 

@@ -148,10 +148,11 @@ def halo(x, y, z, r, strength=.3):
         nt.links.new(mul.outputs[0], mix.inputs["Fac"])
     o = ball(x, y, z, r, m)
     o.data.polygons.foreach_set("use_smooth", [True] * len(o.data.polygons))
+    return o
 
 
 def flame(x, y, z, s=1.0):
-    halo(x, y, z + .3 * s, 1.1 * s, .55)
+    halo(x, y, z + .3 * s, 1.5 * s, .5)
     craft.turned(x, y, z, [(.012 * s, 0), (.06 * s, .1 * s), (.075 * s, .2 * s), (.045 * s, .38 * s), (.004, .62 * s)],
                  sb.emis("flame", (1.0, .95, .74)), name="flame")
 
@@ -163,7 +164,8 @@ def ball(x, y, z, r, mat):
 
 
 def candle(x, y, z=TOP, s=1.0):
-    """車工燭台，帶捲曲把手。"""
+    """車工燭台，帶捲曲把手；連蠟燭約一個頭高，不搶人物。"""
+    s *= .46
     ink = craft.black()
     craft.turned(x, y, z, [(r * s, h * s, *q) for r, h, *q in craft.CANDLESTICK], ink)
     craft.scroll(.62 * s, .30 * s, 0, .26 * s, 1.35, .045 * s, math.pi, (x, y, z))
@@ -187,7 +189,7 @@ def mug(x, y, z=TOP, tilt=0.0, turn=0.0, kind=None):
     for o in parts:
         o.parent = e
     e.matrix_world = (Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(turn), 4, "Z")
-                      @ Matrix.Rotation(math.radians(tilt), 4, "Y"))
+                      @ Matrix.Rotation(math.radians(tilt), 4, "Y") @ Matrix.Scale(.58, 4))
 
 
 def hanging(x, y, z, top=11.0):
@@ -274,7 +276,7 @@ def room(glow=(.3, 6.3), window=None, lamp=None, hearth=False, drapes=(-1, 1)):
 
 # ---------------------------------------------------------------- 觀眾：跟主角同一套骨架，換髮型與衣服
 def villager(src, kind):
-    """src=老達的骨架。kind：lady 盤髮長裙、cap 扁帽小鬍子、cloak 寬簷帽斗篷、youth 長髮青年。"""
+    """src=達叔的骨架。kind：lady 盤髮長裙、cap 扁帽小鬍子、cloak 寬簷帽斗篷、youth 長髮青年。"""
     rig = sb.copy_rig(src)
     sb.drop(rig, "cut", "tophat", "hatband", "cape", "collar", "goatee", "tail", "hair", "lapel", "bow")
     if kind == "lady":
@@ -350,8 +352,8 @@ def put(rig, x, y, z, scale, lean=0.0, right=False):
     return lambda dx, dz: px(x + dx * scale, y, z + dz * scale)
 
 
-def lao_da(master, x=1.0, y=.2, lean=0.0, offer=0.0):
-    """老達站在桌後，左手把硬幣遞到桌子中間。"""
+def uncle_da(master, x=1.0, y=.2, lean=0.0, offer=0.0):
+    """達叔站在桌後，左手把硬幣遞到桌子中間。"""
     at = put(master, x, y, 3.65, .84, lean)
     sb.arm(master, "L", at(-.95, 1.1 + .3 * offer), at(-1.75, .75 + .9 * offer), at(-2.05, .8 + 1.0 * offer), y)
     sb.arm(master, "R", at(.7, 1.0), at(-.25, .4), at(-.6, .4), y)
@@ -373,10 +375,30 @@ def hand_at(rig):
     return rig.matrix_world @ rig.pose.bones["hand.L"].tail
 
 
-def coin3(c, r=.12):
-    before = set(bpy.data.objects.keys())
-    sb.coin(*px(*c), r * sb.PPU * sb.D / (sb.D + c[1]), c[1])
-    return before
+def coin3(c, r=.15, glow=True):
+    """硬幣是全片最亮的東西：亮面、深色刻紋、一圈微光。"""
+    x, y, z = c
+    out = []
+
+    def face(rad, dy, mat, pts=None):
+        ring = pts or [(rad * math.cos(a), rad * math.sin(a)) for a in (math.tau * i / 48 for i in range(48))]
+        o = sb.mesh("coin_part", [(x + u, y + dy, z + w) for u, w in ring], [tuple(range(len(ring)))], mat)
+        out.append(o)
+
+    dark, gold = sb.emis("coin_dark", (.34, .245, .11)), sb.emis("coin_gold", (1.0, .90, .60))
+    teeth = [((r if i % 2 else r * .955) * math.cos(a), (r if i % 2 else r * .955) * math.sin(a)) for i, a in enumerate(math.tau * i / 72 for i in range(72))]
+    face(r, 0, dark, teeth)
+    face(r * .92, -.006, gold)
+    face(r * .74, -.012, dark)
+    face(r * .70, -.018, gold)
+    star = [((r * .54 if i % 2 == 0 else r * .20) * math.sin(math.tau * i / 16), (r * .54 if i % 2 == 0 else r * .20) * math.cos(math.tau * i / 16)) for i in range(16)]
+    face(0, -.024, dark, star)
+    face(r * .10, -.03, gold)
+    if glow:
+        h = halo(x, y + .05, z, r * 3.4, .42)
+        h.name = "coin_glow"
+        out.append(h)
+    return out
 
 
 # ---------------------------------------------------------------- 樹林
@@ -444,13 +466,13 @@ def sky(moon):
     K(bg.outputs[0], N("ShaderNodeOutputWorld").inputs["Surface"])
 
 
-def forest(moon=(6, 7.6), near=True):
+def forest(moon=(2, 25), near=True):
     """精簡的樹林：月亮、幾棵樹分三層，地面是一條黑色剪影。"""
     clear()
-    sky((moon[0] / 60, 1, .13))
+    sky((moon[0] / 75, 1, moon[1] / 95))
     x, z = moon
-    disc = lathe(0, 0, 0, [(.001, 0), (5.2, 0), (5.2, .01)], sb.emis("lamp_moon", (.97, .90, .68)), "moon", 64)
-    disc.matrix_world = Matrix.Translation((x * 5, 58, z * 2.2)) @ Matrix.Rotation(math.pi / 2, 4, "X")
+    disc = lathe(0, 0, 0, [(.001, 0), (12.5, 0), (12.5, .01)], sb.emis("lamp_moon", (.97, .90, .68)), "moon", 64)
+    disc.matrix_world = Matrix.Translation((x, 58, z)) @ Matrix.Rotation(math.pi / 2, 4, "X")
     ink = sb.M_("ground")
     rng = random.Random(8)
     LIGHTS[:] = [((4, 26, 14), 1.5, 14.0), ((-2.6, -1.0, 3.0), .5, 1.8)]
@@ -479,7 +501,7 @@ def forest(moon=(6, 7.6), near=True):
 
 
 def walkers(master, xc, mx=-.9, gx=2.35):
-    """兩人往左走；提燈掛在老達手上。"""
+    """兩人往左走；提燈掛在達叔手上。"""
     for rig, x, y, z, s in ((master, mx, 0, 3.72, .86), (xc, gx, -.4, 3.08, .70)):
         at = put(rig, x, y, z, s)
         front, back = ("L", "R") if sb.POSE else ("R", "L")
@@ -517,16 +539,16 @@ def shot1():
     lady, cap, cloak, youth = cast(master, "lady", "cap", "cloak", "youth")
     gone(master)
     room(glow=(.1, 6.4), window=2.6)
-    folk(cap, -3.3, -1.2, True, lean=-3 + 7 * p, hand=(1.35, .55 + 1.0 * p), nod=.35, turn=-14)
-    folk(lady, -1.1, .7, True, .78, lean=5 - 8 * p, hand=(1.2, .6 + .5 * (1 - p)), turn=24)
-    folk(youth, 1.45, .7, False, .79, lean=-4 + 9 * p, hand=(1.4, .6 + .7 * p), turn=26)
-    folk(cloak, -2.6, -6.4, True, .86, lean=3 * p, turn=-38)
-    xiao_cai(xc)
-    candle(.1, -2.0)
-    mug(-1.75, -1.9, TOP + .8 * p, tilt=-16 * p, turn=170)
-    mug(1.0, -1.6)
-    mug(2.0, -2.5, turn=30)
-    return [(0, (-3.0, -13.6, 6.5), (-.9, -.4, 5.9), 44, -1), (1, (1.0, -11.6, 6.0), (-.1, -.4, 5.75), 48, 0)]
+    folk(cap, -2.45, -.35, True, lean=-3 + 7 * p, hand=(1.35, .55 + 1.0 * p), nod=.35, turn=-14)
+    folk(lady, -.95, .6, True, .78, lean=5 - 8 * p, hand=(1.2, .6 + .5 * (1 - p)), turn=24)
+    folk(youth, 1.0, .6, False, .79, lean=-4 + 9 * p, hand=(1.4, .6 + .7 * p), turn=26)
+    folk(cloak, -3.5, -5.6, True, .86, lean=3 * p, turn=-38)
+    xiao_cai(xc, 2.65, -.35)
+    candle(-1.9, -2.6)
+    mug(-1.0, -1.0, TOP + .75 * p, tilt=-16 * p, turn=170)
+    mug(.3, -1.4)
+    mug(1.7, -2.2, turn=30)
+    return [(0, (-2.4, -13.4, 6.1), (-.5, 0, 6.5), 46, -1), (1, (.7, -11.0, 5.8), (.15, 0, 6.15), 47, 0)]
 
 
 def closeup(master_hand):
@@ -548,16 +570,16 @@ def closeup(master_hand):
             bpy.data.objects.remove(o)
     s = .56
     sb.big_hand(master=master_hand, ox=20, oy=50, s=s, fist=not p, depth=-2.4)
-    sb.coin(540 + (655 - 540) * s + 20, 960 + (1108 - 960) * s + 50, 50 * s, -2.4 - .55 * s - .12)
-    candle(-2.0, -1.6)
-    mug(-.9, -1.4, turn=60)
+    cx, cy, cd = 540 + (655 - 540) * s + 20, 960 + (1108 - 960) * s + 50, -2.4 - .55 * s - .12
+    coin3(sb.P(cx, cy, cd), 50 * s / sb.PPU * (sb.D + cd) / sb.D * 1.05)
+    candle(-2.3, -1.2)
+    mug(-1.5, -.9, turn=60)
 
 
 def shot2():
     """小菜的手；後面的人還在聊，等轉過頭，硬幣已經不見。"""
     closeup(False)
-    return [(0, (3.9, -9.4, 5.0), (.45, -1.8, 5.55), 37, -4), (.5, (.8, -9.2, 5.6), (.25, -1.8, 5.6), 38, 0),
-            (1, (-2.7, -8.6, 6.5), (.25, -1.7, 5.55), 37, 2)]
+    return [(0, (2.0, -11.2, 5.0), (.35, -1.8, 5.85), 52, -2), (1, (-1.5, -9.9, 5.4), (0, -1.8, 5.85), 52, 1)]
 
 
 def shot3():
@@ -571,33 +593,33 @@ def shot3():
     folk(youth, -.7, .7, not p, .79, lean=3, hand=(1.3, .6), turn=26)
     folk(lady, -3.4, -6.6, True, .84, lean=4 * p, turn=-40)
     xiao_cai(xc, 3.1, -.9, droop=1.0 * p, scale=.80)
-    candle(-.6, -2.0)
+    candle(-1.5, -2.3)
     mug(-1.8, -1.9, turn=190)
-    mug(1.1, -2.4, turn=20)
-    return [(0, (-5.2, -13.0, 6.9), (-.9, -.6, 5.4), 34, -1), (.5, (-.8, -12.2, 6.6), (1.0, -.8, 5.3), 36, 0),
-            (1, (1.2, -8.2, 5.9), (2.55, -1.1, 5.15), 38, 1)]
+    mug(1.55, -1.7, turn=20)
+    return [(0, (-2.4, -13.0, 5.9), (-1.1, 0, 6.2), 46, 0), (.45, (-.2, -12.4, 5.7), (.9, 0, 6.2), 47, 0),
+            (1, (1.3, -10.2, 5.2), (1.95, -.9, 6.1), 50, 1)]
 
 
 def shot4():
-    """從爐火橫移過來，停在老達身上；他一開口，大家轉向他。"""
+    """從爐火橫移過來，停在達叔身上；他一開口，大家轉向他。"""
     p = sb.POSE
     master, xc = sb.load()
     cap, lady, cloak = cast(master, "cap", "lady", "cloak")
     room(glow=(.8, 6.4), window=None, lamp=4.4, hearth=True)
-    lao_da(master, offer=.75 * p)
+    uncle_da(master, offer=.75 * p)
     xiao_cai(xc, 3.7, -1.5, scale=.72)
     folk(cap, -3.3, -1.2, True, lean=6 * p, hand=(1.35, .5), turn=-14)
     folk(lady, -1.45, .7, bool(p), .78, lean=3, turn=24)
     folk(cloak, -3.4, -6.4, True, .86, turn=-38)
-    candle(-2.35, -2.3)
+    candle(-1.9, -2.6)
     mug(-1.3, -2.6, turn=190)
     mug(2.1, -2.4)
-    return [(0, (-7.4, -11.6, 5.7), (-3.6, 1.0, 5.0), 34, 2), (.5, (-4.2, -13.0, 6.6), (-.8, -.4, 5.2), 34, 0),
-            (1, (2.2, -10.4, 6.8), (.3, -.2, 5.5), 36, 0)]
+    return [(0, (-4.6, -13.0, 5.2), (-2.6, 0, 6.0), 46, 1), (.5, (-1.8, -12.4, 5.2), (-.5, 0, 6.2), 46, 0),
+            (1, (.9, -10.2, 4.75), (.35, 0, 6.35), 49, 0)]
 
 
 def close_in(p, master, xc, cap, lady, youth):
-    lao_da(master, lean=5 * p, offer=1.0)
+    uncle_da(master, lean=5 * p, offer=1.0)
     xiao_cai(xc, 3.9 - .3 * p, -1.5, scale=.72)
     folk(cap, -4.3 + .6 * p, -1.2, True, lean=15 * p, hand=(1.35, .5), turn=-14)
     folk(lady, -2.55 + .45 * p, .7, True, .78, lean=11 * p, hand=(1.2, .55), turn=24)
@@ -612,17 +634,16 @@ def shot5():
     room(glow=(-.6, 6.1))
     close_in(p, master, xc, cap, lady, youth)
     coin3(hand_at(master) + Vector((0, -.12, .12)))
-    candle(2.45, -2.4)
+    candle(2.0, -2.5)
     mug(-1.9, -1.7, TOP + .6 * (1 - p), turn=190)
     mug(1.6, -2.6, TOP + .6 * (1 - p), turn=20)
-    return [(0, (2.4, -12.6, 6.5), (.2, -.4, 5.8), 46, 1), (1, (-.7, -9.4, 5.6), (-.35, -.2, 5.8), 50, -1)]
+    return [(0, (2.0, -12.4, 6.0), (.1, 0, 6.2), 46, 1), (1, (-.7, -9.2, 5.5), (-.4, -.2, 6.0), 50, -1)]
 
 
 def shot6():
-    """老達的手，鏡頭慢慢繞；後面的人全都湊過來看。"""
+    """達叔的手，鏡頭慢慢繞；後面的人全都湊過來看。"""
     closeup(True)
-    return [(0, (-3.2, -8.8, 4.8), (.3, -1.8, 5.5), 37, 3), (.5, (-.2, -9.0, 5.6), (.25, -1.8, 5.55), 38, 0),
-            (1, (3.4, -8.8, 6.8), (.25, -1.7, 5.5), 37, -3)]
+    return [(0, (-1.8, -11.0, 4.9), (.2, -1.8, 5.85), 52, 2), (1, (1.9, -9.9, 5.9), (.05, -1.8, 5.8), 52, -1)]
 
 
 def shot7():
@@ -632,18 +653,18 @@ def shot7():
     cap, lady, youth = cast(master, "cap", "lady", "youth")
     room(glow=(0, 6.8), lamp=None, window=None)
     if p:
-        lao_da(master, offer=1.0)
+        uncle_da(master, offer=1.0)
         xiao_cai(xc, 3.9, -1.5, lift=.5, scale=.72)
         folk(cap, -4.1, -1.2, True, lean=-9, hand=(1.1, 3.5), other=(.1, 3.7), turn=-14)
         folk(lady, -2.3, .7, True, .78, lean=-7, hand=(.75, 2.9), other=(.45, 2.7), turn=24)
         folk(youth, 3.1, .7, False, .78, lean=-9, hand=(.9, 3.7), other=(-.2, 3.6), turn=26)
     else:
         close_in(1, master, xc, cap, lady, youth)
-    candle(2.45, -2.4)
+    candle(2.0, -2.5)
     mug(-1.9, -1.7, TOP + .22 * p, tilt=-88 * p, turn=170)
     mug(1.6, -2.6, turn=20)
-    return [(0, (-.8, -8.2, 5.7), (-.35, -.2, 5.5), 36, -1), (.36, (-.6, -7.9, 5.7), (-.35, -.2, 5.5), 36, -1),
-            (.62, (-2.4, -14.0, 8.0), (-.1, -.6, 5.6), 34, 2), (1, (2.0, -10.8, 6.8), (1.5, -.8, 5.3), 35, 0)]
+    return [(0, (-.7, -9.3, 5.4), (-.4, -.2, 6.0), 50, -1), (.36, (-.6, -9.0, 5.4), (-.4, -.2, 6.0), 50, -1),
+            (.62, (-.3, -13.6, 5.0), (0, 0, 6.6), 45, 1), (1, (1.3, -11.6, 5.2), (1.5, 0, 6.2), 48, 0)]
 
 
 def shot8():
@@ -656,15 +677,14 @@ def shot8():
     sb.aim(xc, "head", *at(-1.1, 3.0), y)
     sb.arm(xc, "L", at(-.55, .7), at(-.95, 0), at(-1.0, -.3), y)
     sb.arm(xc, "R", at(.55, .7), at(.4, -.2), depth=y)
-    return [(0, (-6.4, -12.0, 3.6), (.1, 0, 4.5), 34, 2), (.5, (-.6, -13.0, 4.5), (.5, 0, 4.6), 34, 0),
-            (1, (5.0, -11.0, 5.4), (.6, 0, 4.6), 35, -1)]
+    return [(0, (-2.6, -20.0, 3.4), (.4, 0, 6.6), 42, 1), (1, (2.4, -17.5, 3.6), (.7, 0, 6.2), 43, 0)]
 
 
 def shot9():
     """小菜靠過去；鏡頭慢慢拉遠升高，月亮在兩人上方。"""
     p = sb.POSE
     master, xc = sb.load()
-    forest(moon=(-1.6, 7.4), near=False)
+    forest(moon=(-3, 27), near=False)
     gx = 2.35 - .75 * p
     walkers(master, xc, gx=gx)
     y = -.4
@@ -674,8 +694,7 @@ def shot9():
         sb.aim(xc, "head", *at(-1.0, 3.5), y)
     sb.arm(xc, "L", at(-.7, .8), at(-1.2, .2 + .6 * p), depth=y)
     sb.arm(xc, "R", at(.5, .6), at(.4, -.3), depth=y)
-    return [(0, (-3.4, -9.4, 4.0), (.2, 0, 5.0), 34, -1), (.5, (1.4, -11.0, 4.6), (.2, 0, 5.6), 34, 0),
-            (1, (5.0, -13.2, 6.6), (0, .4, 6.4), 33, 1)]
+    return [(0, (-1.2, -12.0, 4.2), (.3, 0, 5.4), 44, 0), (1, (1.6, -18.5, 4.4), (.3, 0, 7.4), 41, 0)]
 
 
 SHOTS = [shot1, shot2, shot3, shot4, shot5, shot6, shot7, shot8, shot9]
