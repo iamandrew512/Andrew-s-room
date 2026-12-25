@@ -12,7 +12,7 @@ import scene3d as s3
 
 sb, TOP, FLOOR = s3.sb, s3.TOP, s3.FLOOR
 FPS = 12
-LEN = {1: 3.5, 2: 5.5, 3: 5.5, 4: 9.0, 5: 7.5, 7: 5.5, 8: 12.0, 9: 7.5}
+LEN = {10: 7.3, 1: 3.5, 2: 5.5, 3: 5.5, 4: 9.0, 5: 7.5, 7: 5.5, 8: 12.0, 9: 7.5}
 OUT = os.path.join(sb.ROOT, "build", os.environ.get("FILM", "film"))
 
 
@@ -221,6 +221,79 @@ def shot2(st):
     at_pose(st, cap, -1)
     k = spot(cap)
     st.look(5.45, k + Vector((.02, -.30, -.05)), k, 50, 0)
+    st.light = lambda t: Vector((h.x, -6, 6))
+
+
+def shot10(st):
+    """開場：貼著硬幣往下掉，越拉越遠，落進小菜手裡；握起、打開、不見；朋友慢半拍才轉頭。"""
+    m, x = sb.load()
+    cap, lady = s3.cast(m, "cap", "lady")
+    s3.gone(m)
+    s3.arena(.62)
+
+    def hand(lift, dip=0):
+        s3.xiao_cai(x, 2.5, -1.2, turn=24, lift=lift, scale=.84)
+        px_, py_ = sb.screen(x, "hand.L")
+        sb.aim(x, "hand.L", px_ - 300, py_ - 170 + dip, 0)
+        faces.mouth(x, 0)
+    st.pose(x, 0, lambda: hand(.62)); st.hold(x, 2.05)
+    st.pose(x, 2.2, lambda: hand(.57, 40))                       # 接到硬幣，手沉一下
+    st.pose(x, 2.5, lambda: hand(.62)); st.hold(x, 5.0)
+    st.pose(x, 6.2, lambda: hand(.48))
+    at_pose(st, x, 0)
+    W, B = x.matrix_world, x.pose.bones
+    h = W @ B["hand.L"].tail
+    c0 = Vector((h.x - .10, h.y - .22, h.z + 2.7))
+    parts = s3.coin3(c0)
+    faces.grip(x, "open")
+
+    def palm():
+        W = x.matrix_world
+        return (W @ B["hand.L"].tail) + Vector((-.10, -.22, .13))
+
+    def run(t):
+        plan = [(2.35, "open"), (2.7, "fist"), (3.05, "fist"), (3.4, "open")]
+        i = next((j for j, q in enumerate(plan) if q[0] >= t), len(plan))
+        if i in (0, len(plan)):
+            faces.grip(x, "open")
+        else:
+            a, b = plan[i - 1], plan[i]
+            faces.grip(x, a[1], other=b[1], mix=sm(t, a[0], b[0]))
+        bpy.context.view_layer.update()
+        u = min(max((t - .8) / 1.3, 0), 1)
+        p = c0.lerp(palm(), u * u)                                 # 先貼著看，再越掉越快
+        if t < .8:
+            p = c0 + Vector((0, 0, 0))
+        ang = (math.pi * 2.42 * u ** 1.3 + math.pi / 2) % math.pi - math.pi / 2        # 兩面都是亮面
+        spin = Matrix.Rotation(ang, 4, "X")
+        near = min(max(.10 + .9 * sm(t, .8, 2.1), .1), 1)                              # 鏡頭貼近時光暈跟著縮小
+        for o in parts:
+            r = spin if "glow" not in o.name else Matrix.Scale(near, 4)
+            o.matrix_world = Matrix.Translation(p) @ r @ Matrix.Translation(-c0)
+            o.hide_render = t >= 2.66
+        st.coin = p
+    st.extra.append(run)
+    F = s3.folk
+    a, b = h.x - 1.75, h.x - .75
+    st.pose(cap, 0, lambda: F(cap, a, 1.1, False, .84, lean=3)); st.pose(cap, 1.8, lambda: F(cap, a, 1.1, False, .84, lean=-3)); st.pose(cap, 3.0, lambda: F(cap, a, 1.1, False, .84, lean=4)); st.hold(cap, 4.0)
+    st.pose(cap, 4.6, lambda: F(cap, a, 1.1, True, .84, lean=4)); st.hold(cap, 5.1)
+    st.pose(cap, 5.5, lambda: F(cap, a, 1.1, True, .84, lean=-4, hand=(1.0, 1.0))); st.pose(cap, 6.1, lambda: F(cap, a, 1.1, True, .84, lean=0))
+    st.pose(lady, 0, lambda: F(lady, b, 2.4, False, .80, lean=-3)); st.pose(lady, 2.2, lambda: F(lady, b, 2.4, False, .80, lean=4)); st.hold(lady, 4.3)
+    st.pose(lady, 5.0, lambda: F(lady, b, 2.4, True, .80, lean=5))
+    st.talk(cap, (0, 3.8), (5.1, 6.2)); st.talk(lady, (.6, 1.8), (2.6, 4.2))
+    s3.candle(-2.5, -.6)
+    c = h + Vector((-.15, 0, .42))
+    drop = lambda t: c0.lerp(h + Vector((-.10, -.22, .13)), min(max((t - .8) / 1.3, 0), 1) ** 2)
+    for t, dist in ((0, .50), (.8, .60), (1.2, 1.15), (1.6, 2.3)):  # 跟著硬幣往下，同時往後退：大變小
+        q = drop(t)
+        st.look(t, q + Vector((-.02 - .05 * dist, -dist, -.02)), q, 50, 0)
+    st.look(2.1, h + Vector((-.45, -4.3, -.2)), c - Vector((0, 0, .15)), 50, 0, on=h)
+    st.look(3.7, h + Vector((-.2, -4.0, -.2)), c - Vector((.05, 0, 0)), 50, 0, on=h)
+    st.look(4.6, h + Vector((.55, -4.3, .0)), c - Vector((.45, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
+    st.look(6.5, h + Vector((.6, -4.0, .0)), c - Vector((.65, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
+    at_pose(st, cap, -1)
+    k = spot(cap)
+    st.look(7.22, k + Vector((.02, -.30, -.05)), k, 50, 0)
     st.light = lambda t: Vector((h.x, -6, 6))
 
 
