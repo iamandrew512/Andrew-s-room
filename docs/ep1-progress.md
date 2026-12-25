@@ -87,3 +87,4 @@
 - 57 秒修改版已傳給使用者，等意見。
 - 旁白聲音：使用者要**沉穩的女聲**（取其反差）。`scripts/tts.py sample` 錄了 A（HsiaoChen）、B（HsiaoYu）兩個試聽，在 `renders/voice/`，等他選。網路已允許 speech.platform.bing.com。下一步先錄音、再照聲音改畫面。
 - 使用者改用 Google AI Studio 自己生成旁白（覺得 edge-tts 試聽「爛透了」）；他傳音檔來，我照停頓切段、排秒數、讓畫面對上聲音。
+- 使用者的 AI Studio 旁白（69 秒）已存 `renders/voice/旁白_原版.wav`；`scripts/trim_voice.py` 縮停頓成 54 秒（`旁白_縮停頓.mp3`），等他聽。之後照這條聲音排畫面秒數。
