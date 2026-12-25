@@ -9,6 +9,7 @@ import random
 import bpy
 from mathutils import Matrix, Vector
 
+import craft
 import storyboard as sb
 
 FLOOR, TOP = 0.2, 3.85
@@ -150,9 +151,9 @@ def halo(x, y, z, r, strength=.3):
 
 
 def flame(x, y, z, s=1.0):
-    halo(x, y, z + .2 * s, .8 * s, .22)
-    lathe(x, y, z, [(.03 * s, 0), (.1 * s, .14 * s), (.075 * s, .3 * s), (.005, .56 * s)],
-          sb.emis("flame", (1.0, .93, .62)), "flame", 12)
+    halo(x, y, z + .3 * s, 1.1 * s, .55)
+    craft.turned(x, y, z, [(.012 * s, 0), (.06 * s, .1 * s), (.075 * s, .2 * s), (.045 * s, .38 * s), (.004, .62 * s)],
+                 sb.emis("flame", (1.0, .95, .74)), name="flame")
 
 
 def ball(x, y, z, r, mat):
@@ -162,19 +163,27 @@ def ball(x, y, z, r, mat):
 
 
 def candle(x, y, z=TOP, s=1.0):
-    ink = sb.M_("ink")
-    lathe(x, y, z, [(.4 * s, 0), (.4 * s, .06 * s), (.14 * s, .1 * s)], ink, "dish")
-    lathe(x, y, z + .06, [(.13 * s, 0), (.12 * s, .62 * s)], sb.emis("wax", (.62, .5, .3)), "wax", 14)
-    flame(x, y, z + .7 * s, s)
+    """車工燭台，帶捲曲把手。"""
+    ink = craft.black()
+    craft.turned(x, y, z, [(r * s, h * s, *q) for r, h, *q in craft.CANDLESTICK], ink)
+    craft.scroll(.62 * s, .30 * s, 0, .26 * s, 1.35, .045 * s, math.pi, (x, y, z))
+    wax = [(.135, 1.08, 1), (.14, 1.2), (.128, 1.5), (.135, 1.78), (.12, 1.86, 1), (.07, 1.83, 1)]
+    craft.turned(x, y, z, [(r * s, h * s, *q) for r, h, *q in wax], sb.emis("wax", (.50, .38, .20)))
+    for dx, h in ((-.13, 1.5), (.12, 1.62), (.04, 1.4)):         # 燭淚
+        limb([(x + dx * s, y - .09 * s, z + 1.84 * s), (x + dx * s * 1.08, y - .1 * s, z + h * s)], [.035 * s, .022 * s], sb.emis("wax", (.50, .38, .20)))
+    flame(x, y, z + 1.86 * s, s)
 
 
-def mug(x, y, z=TOP, tilt=0.0, turn=0.0):
-    ink, band = sb.M_("ink"), sb.emis("band", (.34, .26, .14))
+def mug(x, y, z=TOP, tilt=0.0, turn=0.0, kind=None):
+    """高腳杯或錫杯；沒指定就依位置交替。"""
+    ink = craft.black()
     e = bpy.data.objects.new("mug", None)
     bpy.context.scene.collection.objects.link(e)
-    parts = [lathe(0, 0, 0, [(.27, 0), (.25, .72), (.21, .72), (.2, .6)], ink, "mugbody")]
-    parts += [lathe(0, 0, h, [(.285, 0), (.285, .06)], band, "mugband") for h in (.14, .52)]
-    parts.append(limb([(.24, 0, .6), (.48, 0, .52), (.48, 0, .22), (.25, 0, .14)], [.05] * 4, ink, "mughandle"))
+    kind = kind or ("goblet" if x > .5 else "tankard")
+    parts = [craft.turned(0, 0, 0, craft.GOBLET if kind == "goblet" else craft.TANKARD, ink, name="cup")]
+    if kind == "tankard":
+        h = craft.curve([(.26, .66), (.44, .70), (.55, .52), (.50, .30), (.38, .22), (.30, .16), (.40, .08)], closed=False, n=5)
+        parts.append(sb.tube("cuphandle", [Vector((a, 0, b)) for a, b in h], [.042 - .022 * i / len(h) for i in range(len(h))], ink, seg=10))
     for o in parts:
         o.parent = e
     e.matrix_world = (Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(turn), 4, "Z")
@@ -194,62 +203,73 @@ def hanging(x, y, z, top=11.0):
     halo(x, y, z + .28, 1.6)
 
 
-def table(turn=-9):
-    """方桌：看得到桌面往後退，略微斜放。"""
-    top = lit("tabletop", (.33, .235, .12), .35, 1.2, (.5, 2.5, 1), .02)
-    ink = sb.M_("ground")
-    parts = [block(-2.7, 2.7, -1.5, 1.5, TOP - .2, TOP, top, "table"),
-             block(-2.7, 2.7, -1.53, -1.5, TOP - .06, TOP, sb.emis("table_rim", (.50, .39, .20)), "rim"),
-             block(-2.5, 2.5, -1.35, 1.35, TOP - .65, TOP - .2, ink, "apron")]
-    parts += [block(x, x + .3, y, y + .3, FLOOR, TOP - .6, ink, "leg") for x in (-2.5, 2.2) for y in (-1.35, 1.05)]
+def table(turn=-6):
+    """桌子只留一道桌緣：黑色桌面、燭光擦過的邊、垂下的鏤空桌巾。"""
+    ink = craft.black()
     M = Matrix.Translation((0, -2.1, 0)) @ Matrix.Rotation(math.radians(turn), 4, "Z")
+    parts = [block(-3.1, 3.1, -1.5, 1.5, TOP - .16, TOP, lit("tabletop", (.16, .11, .055), .3, 1.6, (.5, 3, 1), .008), "table"),
+             block(-3.05, 3.05, -1.45, 1.45, -6, TOP - .16, ink, "cloth")]
+    edge = sb.emis("table_rim", (.40, .30, .155))
+    parts.append(sb.tube("rim", [Vector((-3.1, -1.5, TOP - .02)), Vector((0, -1.5, TOP - .02)), Vector((3.1, -1.5, TOP - .02))], [.014] * 3, edge, seg=6))
+    pat = sb.emis("lacework", (.20, .148, .075))
+    for i in range(16):                                          # 桌巾鏤空花邊
+        c = -2.9 + i * .387
+        arc = [Vector((c + .19 * math.cos(a), -1.52, TOP - .34 - .15 * math.sin(a))) for a in (math.pi * k / 10 for k in range(11))]
+        parts.append(sb.tube("lace", arc, [.009] * 11, pat, seg=5))
+        for dx, dz, r in ((0, .40, .028), (-.075, .36, .015), (.075, .36, .015), (0, .58, .013)):
+            parts.append(sb.mesh("lace", [Vector((c + dx, -1.52, TOP - dz + r * 1.6)), Vector((c + dx + r, -1.52, TOP - dz)),
+                                          Vector((c + dx, -1.52, TOP - dz - r * 1.6)), Vector((c + dx - r, -1.52, TOP - dz))], [(0, 1, 2, 3)], pat))
     for o in parts:
         o.matrix_world = M
 
 
-def room(glow=(.3, 6.3), window=3.9, lamp=-2.6, hearth=False):
-    """精簡的酒館：一面被燭光照亮的牆、一扇窗、一根樑、一盞燈。"""
+def curtain(x, y, width, side, top=14, seed=1, drop=16):
+    """畫面邊緣的厚布幕：往內側漸薄、邊緣透光有流蘇，像劇場的側幕。"""
+    rng = random.Random(seed)
+    for layer, (mat, extra) in enumerate(((craft.black(), 0), (craft.sheer(.78, "drape"), .55), (craft.sheer(.5, "drape"), 1.0))):
+        nu, nv, verts, faces = 24, 30, [], []
+        ph = rng.uniform(0, 6)
+        for j in range(nv + 1):
+            v = j / nv
+            swell = 1 + .30 * math.sin(v * 3.6 + ph) - .35 * math.exp(-((v - .62) / .13) ** 2)      # 中段用繩子束起
+            for i in range(nu + 1):
+                u = i / nu
+                w = (width + extra) * swell
+                edge = .10 * math.sin(v * 21 + ph) + .05 * math.sin(v * 47 + ph) if i == nu else 0
+                verts.append((x + side * (u * w + edge * layer), y + layer * .15 + .22 * math.sin(u * 15 + ph), top - drop * v))
+        for j in range(nv):
+            for i in range(nu):
+                a = j * (nu + 1) + i
+                faces.append((a, a + 1, a + nu + 2, a + nu + 1))
+        sb.mesh("swaydrape", [Vector(q) for q in verts], faces, mat)["pivot"] = (x, y, top)
+
+
+def room(glow=(.3, 6.3), window=None, lamp=None, hearth=False, drapes=(-1, 1)):
+    """留白的燈幕：一塊透光的舊羊皮紙，光暈就是構圖；兩側厚布幕壓暗邊緣。"""
     clear()
     gx, gz = glow
-    LIGHTS[:] = [((gx, 4.4, gz), 1.5, 3.6), ((0, -2.1, 6.6), .5, 3.4)] + ([((-6.0, 4.0, 2.4), .9, 2.6)] if hearth else [])
-    block(-22, 22, 7, 7.4, -4, 16, lit("wallp", (.86, .66, .36), .42, .5), "backwall")
-    ink = sb.M_("ground")
-    wood = lit("beam", (.085, .06, .032), .3, 1.0, ambient=.05)
-    block(-22, 22, 6.7, 7, FLOOR, 1.5, wood, "wainscot")
-    block(-22, 22, -26, 7, FLOOR - .3, FLOOR, lit("floorp", (.36, .25, .12), .4, .9, (2.5, .35, 1), .01), "floor")
-    for i in range(15):                                          # 寬地板縫，往深處收
-        x = -14 + i * 2
-        block(x, x + .06, -26, 6.7, FLOOR, FLOOR + .01, wood, "seam")
-    for y in (-6.0, .4, 6.2):                                    # 三根樑往後退
-        block(-22, 22, y - .3, y + .3, 10.5, 11.3, wood, "beam")
-    for x in (-5.9, 6.3):                                        # 左右各一根柱子
-        block(x - .3, x + .3, 5.9, 6.5, FLOOR, 11, wood, "post")
-    if window is not None:
-        far = sb.emis("wall_far", (.17, .13, .07), .8)
-        w = window
-        arch = [(w + 1.2 * math.cos(a), 6.9, 7.6 + 1.2 * math.sin(a)) for a in (math.pi * i / 16 for i in range(17))]
-        ring = [(w + 1.2, 6.9, 4.9)] + arch + [(w - 1.2, 6.9, 4.9)]
-        limb(ring + [ring[0]], [.12] * (len(ring) + 1), far)
-        for k in range(-4, 7):
-            for sg in (1, -1):
-                seg = [(w + sg * (t * .62 - k * .8), 6.9, 4.9 + t) for t in [i * .1 for i in range(40)]]
-                seg = [q for q in seg if abs(q[0] - w) < 1.15 and (q[2] < 7.6 or math.hypot(q[0] - w, q[2] - 7.6) < 1.15)]
-                if len(seg) > 2:
-                    limb([seg[0], seg[-1]], [.035, .035], far)
-    if hearth:                                                   # 壁爐只留輪廓與火
-        block(-8.6, -3.6, 6.2, 7, 4.4, 4.9, ink, "mantel")
-        for a in (-8.3, -4.6):
-            block(a, a + .7, 6.2, 7, FLOOR, 4.4, ink, "jamb")
-        block(-7.6, -4.6, 6.7, 6.8, FLOOR, 4.4, sb.emis("hearth", (.80, .58, .29)), "hearthback")
-        random.seed(5)
-        for i in range(9):
-            x, h = -7.2 + i * .28, random.uniform(1.2, 2.7)
-            lathe(x, 6.4, FLOOR + 1.0, [(.2, 0), (.26, h * .25), (.12, h * .65), (.01, h)],
-                  sb.emis("fire", (.99, .9, .58)), "swayfire", 8)["pivot"] = (x, 6.4, FLOOR + 1)
+    LIGHTS[:] = [((gx, 4.4, gz), 1.15, 2.2), ((gx + .8, 5.2, gz + 2.0), .26, 3.4)]
+    block(-24, 24, 7, 7.4, -8, 20, lit("wallp", (.90, .70, .40), .34, .5, (1, 1, .55), .006), "backwall")
+    if window is not None:                                       # 失焦的花窗，只當氣氛
+        far = craft.sheer(.55, "tracery")
+        w, b = window, 5.4
+        for r in (1.5, 1.25):
+            ring = [(w + r, 6.8, b)] + [(w + r * math.cos(a), 6.8, b + 2.6 + r * 1.25 * math.sin(a)) for a in (math.pi * i / 24 for i in range(25))] + [(w - r, 6.8, b)]
+            limb(ring + [ring[0]], [.05] * (len(ring) + 1), far)
+        for sx in (-.62, .62):
+            arch = [(w + sx + .6 * math.cos(a), 6.8, b + 1.9 + .85 * math.sin(a)) for a in (math.pi * i / 16 for i in range(17))]
+            limb([(w + sx + .6, 6.8, b)] + arch + [(w + sx - .6, 6.8, b)], [.035] * 19, far)
+        for k in range(6):
+            a = math.tau * k / 6
+            craft_ring = [(w + .24 * math.cos(a) + .22 * math.cos(t), 6.8, b + 3.35 + .24 * math.sin(a) + .22 * math.sin(t)) for t in (math.tau * i / 16 for i in range(17))]
+            limb(craft_ring, [.025] * 17, far)
+    if hearth:                                                   # 火光從左下方透上來
+        LIGHTS.append(((-5.4, 4.8, 3.6), 1.5, 1.9))
     if lamp is not None:
-        hanging(lamp, 1.2, 8.7)
+        hanging(lamp, 1.2, 8.3)
     table()
-    haze((.36, .25, .115), 15, 26, .42)
+    for sd in drapes:
+        curtain(sd * 4.6, -5.6, 1.15, -sd, seed=3 + sd)
 
 
 # ---------------------------------------------------------------- 觀眾：跟主角同一套骨架，換髮型與衣服
@@ -353,7 +373,7 @@ def hand_at(rig):
     return rig.matrix_world @ rig.pose.bones["hand.L"].tail
 
 
-def coin3(c, r=.17):
+def coin3(c, r=.12):
     before = set(bpy.data.objects.keys())
     sb.coin(*px(*c), r * sb.PPU * sb.D / (sb.D + c[1]), c[1])
     return before
@@ -496,7 +516,7 @@ def shot1():
     master, xc = sb.load()
     lady, cap, cloak, youth = cast(master, "lady", "cap", "cloak", "youth")
     gone(master)
-    room()
+    room(glow=(.1, 6.4), window=2.6)
     folk(cap, -3.3, -1.2, True, lean=-3 + 7 * p, hand=(1.35, .55 + 1.0 * p), nod=.35, turn=-14)
     folk(lady, -1.1, .7, True, .78, lean=5 - 8 * p, hand=(1.2, .6 + .5 * (1 - p)), turn=24)
     folk(youth, 1.45, .7, False, .79, lean=-4 + 9 * p, hand=(1.4, .6 + .7 * p), turn=26)
@@ -506,8 +526,7 @@ def shot1():
     mug(-1.75, -1.9, TOP + .8 * p, tilt=-16 * p, turn=170)
     mug(1.0, -1.6)
     mug(2.0, -2.5, turn=30)
-    return [(0, (-5.6, -15.6, 8.6), (-.6, -.6, 5.3), 34, -2), (.5, (-1.8, -14.2, 7.9), (-.1, -.8, 5.1), 34, 0),
-            (1, (2.6, -11.6, 7.0), (.1, -.8, 5.0), 35, 1)]
+    return [(0, (-3.0, -13.6, 6.5), (-.9, -.4, 5.9), 44, -1), (1, (1.0, -11.6, 6.0), (-.1, -.4, 5.75), 48, 0)]
 
 
 def closeup(master_hand):
@@ -590,14 +609,13 @@ def shot5():
     p = sb.POSE
     master, xc = sb.load()
     cap, lady, youth = cast(master, "cap", "lady", "youth")
-    room(glow=(-.3, 6.0), lamp=None, window=None)
+    room(glow=(-.6, 6.1))
     close_in(p, master, xc, cap, lady, youth)
     coin3(hand_at(master) + Vector((0, -.12, .12)))
     candle(2.45, -2.4)
     mug(-1.9, -1.7, TOP + .6 * (1 - p), turn=190)
     mug(1.6, -2.6, TOP + .6 * (1 - p), turn=20)
-    return [(0, (4.2, -13.6, 8.0), (.2, -1.0, 5.1), 34, 2), (.5, (2.2, -11.2, 6.7), (0, -.8, 5.3), 35, 0),
-            (1, (-1.0, -8.0, 5.7), (-.35, -.2, 5.5), 36, -1)]
+    return [(0, (2.4, -12.6, 6.5), (.2, -.4, 5.8), 46, 1), (1, (-.7, -9.4, 5.6), (-.35, -.2, 5.8), 50, -1)]
 
 
 def shot6():

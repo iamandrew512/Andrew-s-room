@@ -536,9 +536,9 @@ def cutwork(rig):
 def coin(px, py, r, depth):
     """零件都以 coin 開頭命名，動畫才找得到它、讓它消失。"""
     before = set(bpy.data.objects.keys())
-    disc(px, py, r, depth, emis("coin_rim", (0.42, 0.31, 0.12)))
-    disc(px, py, r * .84, depth - .02, emis("coin", (0.96, 0.83, 0.45)))
-    disc(px, py, r * .5, depth - .04, emis("coin_in", (0.78, 0.62, 0.28)))
+    disc(px, py, r, depth, emis("coin_rim", (0.10, 0.07, 0.03)))
+    disc(px, py, r * .84, depth - .02, emis("coin", (0.99, 0.90, 0.60)))
+    disc(px, py, r * .5, depth - .04, emis("coin_in", (0.80, 0.64, 0.32)))
     for i, k in enumerate(sorted(set(bpy.data.objects.keys()) - before)):
         bpy.data.objects[k].name = f"coin_part{i}"
 
