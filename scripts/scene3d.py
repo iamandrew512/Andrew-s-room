@@ -53,8 +53,9 @@ def lit(name, base, grain=0.25, scale=1.2, stretch=(1, 1, 1), ambient=0.012):
 
     geo = N("ShaderNodeNewGeometry")
     total = None
-    for pos, power, reach in LIGHTS:
+    for k, (pos, power, reach) in enumerate(LIGHTS):
         to = vec("SUBTRACT", tuple(pos), geo.outputs["Position"])
+        to.node.label = f"light{k}"
         dist = vec("LENGTH", to, None, 1)
         facing = calc("MAXIMUM", vec("DOT_PRODUCT", vec("NORMALIZE", to, None), geo.outputs["Normal"], 1), 0.0)
         fall = calc("DIVIDE", power, calc("ADD", 1.0, calc("POWER", calc("DIVIDE", dist, reach), 2.0)))
@@ -141,7 +142,7 @@ def halo(x, y, z, r, strength=.3):
         lw, inv, pw, mul = (nt.nodes.new(t) for t in ("ShaderNodeLayerWeight", "ShaderNodeMath", "ShaderNodeMath", "ShaderNodeMath"))
         inv.operation, pw.operation, mul.operation = "SUBTRACT", "POWER", "MULTIPLY"
         lw.inputs["Blend"].default_value = .5
-        inv.inputs[0].default_value, pw.inputs[1].default_value, mul.inputs[1].default_value = 1.0, 3.0, strength / 2
+        inv.inputs[0].default_value, pw.inputs[1].default_value, mul.inputs[1].default_value = 1.0, 4.2, strength / 2
         nt.links.new(lw.outputs["Facing"], inv.inputs[1])
         nt.links.new(inv.outputs[0], pw.inputs[0])
         nt.links.new(pw.outputs[0], mul.inputs[0])
@@ -152,7 +153,7 @@ def halo(x, y, z, r, strength=.3):
 
 
 def flame(x, y, z, s=1.0):
-    halo(x, y, z + .3 * s, 1.5 * s, .5)
+    halo(x, y, z + .3 * s, 1.7 * s, .30)
     craft.turned(x, y, z, [(.012 * s, 0), (.06 * s, .1 * s), (.075 * s, .2 * s), (.045 * s, .38 * s), (.004, .62 * s)],
                  sb.emis("flame", (1.0, .95, .74)), name="flame")
 
@@ -225,11 +226,28 @@ def table(turn=-6):
         o.matrix_world = M
 
 
+def motes(n=130, seed=4):
+    """飄在空氣裡的微塵，分三群、散佈在前中後；鏡頭一動就看得出遠近。"""
+    rng = random.Random(seed)
+    mat = sb.emis("lamp_mote", (.95, .80, .52))
+    for g in range(3):
+        verts, faces = [], []
+        for _ in range(n // 3):
+            a, q = rng.uniform(0, math.tau), 5.6 * math.sqrt(rng.random())
+            c = Vector((q * math.cos(a), -1.5 + q * math.sin(a), rng.uniform(4.2, 10.5)))
+            r = rng.uniform(.008, .022)
+            k = len(verts)
+            verts += [c + Vector(d) * r for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
+            faces += [(k + a, k + b, k + d) for a, b, d in ((0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5))]
+        o = sb.mesh(f"drift{g}", verts, faces, mat)
+        o["vel"] = (rng.uniform(-.10, .10), rng.uniform(-.05, .05), rng.uniform(.03, .09))
+
+
 def curtain(x, y, width, side, top=14, seed=1, drop=16):
     """畫面邊緣的厚布幕：往內側漸薄、邊緣透光有流蘇，像劇場的側幕。"""
     rng = random.Random(seed)
-    for layer, (mat, extra) in enumerate(((craft.black(), 0), (craft.sheer(.78, "drape"), .55), (craft.sheer(.5, "drape"), 1.0))):
-        nu, nv, verts, faces = 24, 30, [], []
+    for layer, (mat, extra) in enumerate(((craft.black(), 0), (craft.sheer(.9, "drape"), .22))):
+        nu, nv, verts, faces = 40, 110, [], []
         ph = rng.uniform(0, 6)
         for j in range(nv + 1):
             v = j / nv
@@ -270,8 +288,69 @@ def room(glow=(.3, 6.3), window=None, lamp=None, hearth=False, drapes=(-1, 1)):
     if lamp is not None:
         hanging(lamp, 1.2, 8.3)
     table()
+    motes()
     for sd in drapes:
         curtain(sd * 4.6, -5.6, 1.15, -sd, seed=3 + sd)
+
+
+CENTER = Vector((0, -2.1, 0))
+
+
+def arena():
+    """可以環繞拍攝的酒館：牆是一整圈，背光永遠在鏡頭對面。"""
+    clear()
+    LIGHTS[:] = [((0, 8.0, 6.3), 1.15, 2.9), ((0, 9.0, 8.6), .26, 4.6)]
+    mat = lit("wallp", (.90, .70, .40), .34, .45, (1, 1, .55), .006)
+    n, r = 96, 13.0
+    ring = [(CENTER.x + r * math.cos(math.tau * i / n), CENTER.y + r * math.sin(math.tau * i / n)) for i in range(n)]
+    verts = [(x, y, z) for z in (-8, 22) for x, y in ring]
+    o = sb.mesh("backwall", verts, [((i + 1) % n, i, n + i, n + (i + 1) % n) for i in range(n)], mat)   # 法線朝內
+    o.data.shade_smooth()
+    dark = craft.black()
+    low = [(CENTER.x + (a - CENTER.x) * .985, CENTER.y + (b - CENTER.y) * .985, z) for z in (-8, 2.9) for a, b in ring]
+    sb.mesh("wainscot", low, [((i + 1) % n, i, n + i, n + (i + 1) % n) for i in range(n)], dark)
+    sb.mesh("floor", low[:n], [tuple(range(n))], dark).location.z = 8 + FLOOR
+    far = craft.sheer(.55, "tracery")
+    for deg in (25, 118, 205, 292):                              # 四面都有花窗，繞過去才有參照
+        M = Matrix.Translation(CENTER) @ Matrix.Rotation(math.radians(deg - 90), 4, "Z") @ Matrix.Translation((0, r - .25, 0))
+        b = 5.6
+        curves = [([(q, 0, b)] + [(q * math.cos(a), 0, b + 2.6 + q * 1.25 * math.sin(a)) for a in (math.pi * i / 24 for i in range(25))]
+                   + [(-q, 0, b), (q, 0, b)], .05) for q in (1.5, 1.25)]
+        curves += [([(sx + .6 * math.cos(a), 0, b + 1.9 + .85 * math.sin(a)) for a in (math.pi * i / 16 for i in range(17))], .035) for sx in (-.62, .62)]
+        curves += [([(0, 0, b), (0, 0, b + 2)], .035)]
+        curves += [([(.24 * math.cos(math.tau * k / 6) + .22 * math.cos(t), 0, b + 3.35 + .24 * math.sin(math.tau * k / 6) + .22 * math.sin(t))
+                     for t in (math.tau * i / 16 for i in range(17))], .025) for k in range(6)]
+        for pts, w in curves:
+            limb([M @ Vector(q) for q in pts], [w] * len(pts), far)
+    for x, y, z in ((-5.2, 3.4, 8.8), (5.4, 2.6, 9.3), (6.0, -7.0, 8.7), (-5.6, -6.8, 9.2)):
+        hanging(x, y, z, 14)
+    table(0)
+    motes(105)
+    bpy.context.scene["orbit"] = 1
+
+
+def follow(cam):
+    """背光跟著鏡頭繞，永遠從人物後面打過來。"""
+    d = Vector((CENTER.x - cam.x, CENTER.y - cam.y, 0)).normalized()
+    m = bpy.data.materials.get("wallp")
+    for node in m.node_tree.nodes:
+        if node.label in ("light0", "light1"):
+            far, z = ((10.4, 6.3), (11.4, 8.6))[int(node.label[-1])]
+            node.inputs[0].default_value = (*(CENTER + d * far).xy, z)
+
+
+def orbit(a0, a1, r, z, look, lens, roll=(0, 0), on=None, n=9):
+    """繞著桌子走的鏡頭：角度 0=正面、90=右側、180=背後；其餘參數都是（起, 終）；on=焦點鎖定的人。"""
+    keys = []
+    for i in range(n):
+        t = i / (n - 1)
+        mix = lambda p: p[0] + (p[1] - p[0]) * t
+        a = math.radians(a0 + (a1 - a0) * t)
+        L = Vector(look[0]).lerp(Vector(look[1]), t)
+        pos = Vector((CENTER.x + mix(r) * math.sin(a), CENTER.y - mix(r) * math.cos(a), mix(z)))
+        sharp = (Vector(on) - pos).length / (L - pos).length if on else 1.0
+        keys.append((t, tuple(pos), tuple(L), mix(lens), mix(roll), sharp))
+    return keys
 
 
 # ---------------------------------------------------------------- 觀眾：跟主角同一套骨架，換髮型與衣服
@@ -352,19 +431,19 @@ def put(rig, x, y, z, scale, lean=0.0, right=False):
     return lambda dx, dz: px(x + dx * scale, y, z + dz * scale)
 
 
-def uncle_da(master, x=1.0, y=.2, lean=0.0, offer=0.0):
+def uncle_da(master, x=1.0, y=.2, lean=0.0, offer=0.0, turn=24):
     """達叔站在桌後，左手把硬幣遞到桌子中間。"""
     at = put(master, x, y, 3.65, .84, lean)
     sb.arm(master, "L", at(-.95, 1.1 + .3 * offer), at(-1.75, .75 + .9 * offer), at(-2.05, .8 + 1.0 * offer), y)
     sb.arm(master, "R", at(.7, 1.0), at(-.25, .4), at(-.6, .4), y)
-    spin(master, 24)
+    spin(master, turn)
 
 
 def xiao_cai(xc, x=3.35, y=-1.3, turn=-16, droop=0.0, lift=0.0, scale=.76):
     at = put(xc, x, y, FLOOR + 4.1 * scale, scale)
     if droop:
         sb.aim(xc, "neck", *at(-.7 * droop - .05, 2.75 - .5 * droop), y)
-        sb.aim(xc, "head", *at(-1.35 * droop - .05, 3.3 - 1.6 * droop), y)
+        sb.aim(xc, "head", *at(-.7 * droop - .50, 3.13 - .5 * droop), y)
     sb.arm(xc, "L", at(-.7, .75 + lift), at(-1.5, .45 + lift * 1.9), at(-1.9, .5 + lift * 2.2), y)
     sb.arm(xc, "R", at(.6, .7), at(-.1, .3), depth=y)
     if turn:
@@ -588,16 +667,16 @@ def shot3():
     master, xc = sb.load()
     lady, cap, youth = cast(master, "lady", "cap", "youth")
     gone(master)
-    room(glow=(2.2, 6.0), window=-3.4, lamp=None)
+    room(glow=(2.2, 6.0), window=-2.6, lamp=-.6)
     folk(cap, -3.3, -1.2, True, lean=4, hand=(1.4, .55 + .3 * p), turn=-14)
     folk(youth, -.7, .7, not p, .79, lean=3, hand=(1.3, .6), turn=26)
     folk(lady, -3.4, -6.6, True, .84, lean=4 * p, turn=-40)
-    xiao_cai(xc, 3.1, -.9, droop=1.0 * p, scale=.80)
+    xiao_cai(xc, 3.1, -.9, droop=.55 * p, scale=.80)
     candle(-1.5, -2.3)
     mug(-1.8, -1.9, turn=190)
     mug(1.55, -1.7, turn=20)
-    return [(0, (-2.4, -13.0, 5.9), (-1.1, 0, 6.2), 46, 0), (.45, (-.2, -12.4, 5.7), (.9, 0, 6.2), 47, 0),
-            (1, (1.3, -10.2, 5.2), (1.95, -.9, 6.1), 50, 1)]
+    return [(0, (1.0, -6.6, 5.3), (2.75, -.9, 6.0), 40, 3), (.4, (.2, -8.6, 5.9), (2.2, -.8, 6.3), 38, 1),
+            (1, (-2.4, -14.6, 8.0), (.7, 0, 7.1), 36, -1)]
 
 
 def shot4():
@@ -627,17 +706,23 @@ def close_in(p, master, xc, cap, lady, youth):
 
 
 def shot5():
-    """慢慢推近，大家也一起靠過來。"""
+    """從達叔背後繞過整桌人，回到他正面、停在硬幣上。"""
     p = sb.POSE
     master, xc = sb.load()
-    cap, lady, youth = cast(master, "cap", "lady", "youth")
-    room(glow=(-.6, 6.1))
-    close_in(p, master, xc, cap, lady, youth)
-    coin3(hand_at(master) + Vector((0, -.12, .12)))
-    candle(2.0, -2.5)
-    mug(-1.9, -1.7, TOP + .6 * (1 - p), turn=190)
-    mug(1.6, -2.6, TOP + .6 * (1 - p), turn=20)
-    return [(0, (2.0, -12.4, 6.0), (.1, 0, 6.2), 46, 1), (1, (-.7, -9.2, 5.5), (-.4, -.2, 6.0), 50, -1)]
+    cap, lady, youth, cloak = cast(master, "cap", "lady", "youth", "cloak")
+    arena()
+    uncle_da(master, .15, .25, lean=3 * p, offer=1.0, turn=24)
+    folk(cap, -3.35, -1.3, True, lean=9 * p, hand=(1.2, .5), turn=10)
+    folk(lady, -2.0, .45, True, .78, lean=8 * p, hand=(1.1, .55), turn=30)
+    folk(youth, 3.3, -1.0, False, .79, lean=9 * p, hand=(1.2, .55), turn=8)
+    folk(cloak, -1.9, -4.6, True, .84, lean=7 * p, hand=(1.1, .5), turn=-62)
+    xiao_cai(xc, 2.3, -4.5, turn=-58)
+    coin3(hand_at(master) + Vector((0, -.05, .14)))
+    candle(1.7, -1.7)
+    mug(-1.7, -2.0, TOP + .5 * (1 - p), turn=190)
+    mug(.9, -3.0, turn=20)
+    mug(-.6, -3.1, turn=100, kind="goblet")
+    return orbit(158, -10, (8.4, 7.4), (6.9, 5.0), ((0, -1.2, 5.9), (-.25, -.2, 6.15)), (32, 40), (-3, 1), on=(-.2, 0, 6.2))
 
 
 def shot6():

@@ -59,7 +59,7 @@ def state():
 def place_camera(path, u, t, shake):
     """沿著空間曲線走的攝影機：位置、注視點、鏡頭、側傾都平滑通過每個關鍵點。"""
     u = ease(u) * 0.55 + u * 0.45                       # 起步、收尾柔和，中段不停
-    keys = [(k[0], (*k[1], *k[2], k[3], k[4])) for k in path]
+    keys = [(k[0], (*k[1], *k[2], k[3], k[4], k[5] if len(k) > 5 else 1.0)) for k in path]
     i = max(min(next((j for j, k in enumerate(keys) if k[0] >= u), len(keys) - 1), len(keys) - 1), 1)
     (t1, b), (t2, c) = keys[i - 1], keys[i]
     t0, a = keys[i - 2] if i > 1 else (t1 - (t2 - t1), b)
@@ -74,10 +74,12 @@ def place_camera(path, u, t, shake):
     pos += Vector((.05 * math.sin(t * 1.3) + shake[0], 0, .04 * math.sin(t * 1.9) + shake[1]))     # 手持感
     cam = bpy.context.scene.camera
     cam.location = pos
+    if bpy.context.scene.get("orbit"):
+        scene3d.follow(pos)
     q = (target - pos).to_track_quat("-Z", "Y")
     cam.rotation_euler = (q @ Quaternion((0, 0, 1), math.radians(v[7]))).to_euler()
     cam.data.lens = v[6]
-    cam.data.dof.focus_distance = (target - pos).length
+    cam.data.dof.focus_distance = (target - pos).length * v[8]      # v[8] 讓焦點前後轉換
     cam.data.dof.aperture_fstop = 0.16
 
 
@@ -106,6 +108,8 @@ def render(picks):
                 continue
             t = f / AFPS
             u = f / max(count - 1, 1)
+            tp, up = math.floor(t * 12) / 12, math.floor(t * 12) / 12 / L      # 木偶一秒 12 格，鏡頭保持順
+            t_cam, u_cam, t, u = t, u, tp, up
             if n == 0:                              # 笑得前仰後合
                 m = 0.5 - 0.5 * math.cos(t * 4.4)
             elif n == 7:                            # 走路
@@ -136,13 +140,15 @@ def render(picks):
                     o.hide_render = u > GRIP[n][1]
                 if name.startswith("scroll"):       # 樹往後退＝人往前走，循環不斷
                     o.location.x = WALK * t
+                if name.startswith("drift"):
+                    o.location = Vector(o["vel"]) * t
                 if name.startswith("sway"):         # 爐火搖曳
                     piv = Vector(o["pivot"])
                     amp = 7
                     a = math.radians(amp) * math.sin(t * 6 + piv.x * 9)
                     o.matrix_world = (Matrix.Translation(piv) @ Matrix.Rotation(a, 4, "Y") @ Matrix.Translation(-piv))
             shake = (0.0, 0.0)
-            place_camera(path3d, u, t, shake)
+            place_camera(path3d, u_cam, t_cam, shake)
             if n == 7:
                 sc.camera.location.z += 0.06 * abs(math.sin(t * 5.2))
             sc.render.filepath = path
