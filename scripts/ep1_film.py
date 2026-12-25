@@ -399,6 +399,9 @@ def wall(deg, r, z):
     return Vector((s3.CENTER.x + r * math.cos(a), s3.CENTER.y + r * math.sin(a), z))
 
 
+HAT = .95                                               # 頭中心到帽筒中心
+
+
 def shot4(st):
     m, x = sb.load()
     cap, lady, youth = s3.cast(m, "cap", "lady", "youth")
@@ -415,13 +418,17 @@ def shot4(st):
     st.pose(youth, 6.0, lambda: F(youth, 3.0, -.6, False, .79, lean=7, turn=8))
     st.talk(cap, (0, 2.4)); st.talk(lady, (.8, 3.3)); st.talk(youth, (2.0, 4.0)); st.talk(m, (5.5, 5.9), (6.2, 8.5))
     s3.mug(-1.6, -3.2, turn=30); s3.mug(-.3, -2.6, turn=30, kind="goblet"); s3.candle(-2.9, -3.0)
-    st.look(0, wall(112, 11.0, 7.75), wall(112, 12.75, 7.75), 36, 0)      # 從窗戶退出來，飛過整桌
+    fl = Vector((-2.9, -3.0, TOP + .98))                                  # 窗戶的光變成桌上的燭火，從燭火退出來
+    st.look(0, fl + Vector((-.06, -.42, 0)), fl, 44, 0)
+    st.look(.35, fl + Vector((-.25, -1.0, .02)), fl + Vector((.1, 0, .15)), 42, 0)
     st.look(1.5, (-5.0, -7.2, 4.7), (-2.6, -.4, 6.3), 36, 1, on=(-2.6, -.6, 6))
     st.light = lambda t: Vector((-5, -7.2, 5)).lerp(Vector((0, -8, 5)), sm(t, 1.5, 6))
     st.look(3.6, (-2.2, -8.6, 4.4), (-.7, 0, 6.8), 38, 1, on=(.4, 0, 6.5))
     st.look(6.0, (-1.0, -7.8, 4.5), (-.25, 0, 6.85), 40, 1, on=(.4, 0, 6.5))
     st.look(8.3, (-.1, -5.3, 5.2), (.25, 0, 6.5), 40, 0, on=(.4, 0, 6.5))
-    st.look(8.95, (.48, -.36, 5.25), (.5, .4, 5.25), 40, 0)
+    at_pose(st, m, -1)
+    hat = spot(m) + Vector((.04, 0, HAT))
+    st.look(8.92, hat + Vector((0, -.42, 0)), hat, 40, 0)                 # 鑽進高帽
 
 
 def shot5(st):
@@ -445,7 +452,9 @@ def shot5(st):
     st.pose(x, .4, lambda: s3.xiao_cai(x, 3.1, -4.4, turn=-52)); st.pose(x, 2.6, lambda: s3.xiao_cai(x, 2.9, -4.2, turn=-52))
     s3.candle(1.9, -1.9); s3.mug(-1.9, -2.2, turn=190); s3.mug(1.2, -3.0, turn=20)
     on = (.0, .1, 6.2)
-    st.look(0, (.55, 1.55, 5.75), (.15, .2, 5.75), 34, 0)
+    hat = spot(m) + Vector((.04, 0, HAT))
+    st.look(0, hat + Vector((.10, .40, 0)), hat + Vector((0, -.6, 0)), 34, 0)       # 從高帽後面升起來
+    st.look(.30, hat + Vector((.35, 1.7, .35)), hat + Vector((0, -.6, -.25)), 33, 0)
     P = lambda a, r, z: (s3.CENTER.x + r * math.sin(math.radians(a)), s3.CENTER.y - r * math.cos(math.radians(a)), z)
     st.look(.9, P(150, 7.4, 6.8), (0, -1.0, 6.1), 32, -3, on)
     st.look(1.8, P(104, 8.0, 6.3), (0, -.9, 6.1), 32, -2, on)
@@ -455,7 +464,8 @@ def shot5(st):
     at_pose(st, lady, -1)
     k = spot(lady)
     st.light = lambda t: bpy.context.scene.camera.location.lerp(Vector((.8, -9, 5)), sm(t, 4.2, 6.2))
-    st.look(7.42, k + Vector((.55, -1.35, -.1)), k + Vector((0, 0, .05)), 46, 0)
+    st.look(7.42, k + Vector((-.30, -2.10, -.85)), k + Vector((.18, 0, -.10)), 42, 0)
+    st.fstop = lambda t: .16 + .5 * sm(t, 6.8, 7.3)
 
 
 def shot7(st):
@@ -470,18 +480,21 @@ def shot7(st):
     wild = {cap: lambda: F(cap, -3.3, -1.3, True, lean=-11, hand=(1.1, 3.5), other=(.1, 3.7), turn=10), lady: lambda: F(lady, -2.1, .75, True, .78, lean=-9, hand=(.75, 2.9), other=(.45, 2.7), turn=30),
             youth: lambda: F(youth, 2.4, 1.2, False, .79, lean=-11, hand=(.9, 3.7), other=(-.2, 3.6), turn=16)}
     for i, r in enumerate(calm):
-        st.pose(r, .10 + .07 * i, calm[r]); st.pose(r, .42 + .07 * i, wild[r])
+        st.pose(r, .32 + .07 * i, calm[r]); st.pose(r, .64 + .07 * i, wild[r])
         for k in range(1, 7):
-            st.pose(r, .42 + .07 * i + k * .42, (lambda q=r, j=k: (wild[q]() if j % 2 == 0 else (wild[q](), setattr(q, "matrix_world", Matrix.Translation((0, 0, .10)) @ q.matrix_world)))))
-        st.talk(r, (.2, 3.0), loud=1.15)
+            st.pose(r, .64 + .07 * i + k * .42, (lambda q=r, j=k: (wild[q]() if j % 2 == 0 else (wild[q](), setattr(q, "matrix_world", Matrix.Translation((0, 0, .10)) @ q.matrix_world)))))
+        st.talk(r, (.75, 3.0), loud=1.15)
     st.pose(x, 0, lambda: s3.xiao_cai(x, 3.7, -1.9, turn=-14, scale=.78)); st.hold(x, 2.3)
     st.pose(x, 3.0, lambda: s3.xiao_cai(x, 3.75, -1.9, turn=-14, scale=.78, lift=.28)); st.hold(x, 5.5)
     st.talk(x, (3.4, 5.1), loud=.8)
     s3.candle(1.4, -1.2); s3.mug(-1.6, -2.0, TOP + .2, tilt=-88, turn=170); s3.mug(2.2, -2.7, turn=20)
     at_pose(st, lady, 0)
     k = spot(lady)
-    st.look(0, k + Vector((.55, -1.35, -.1)), k + Vector((0, 0, .05)), 46, 0)
-    st.look(.35, k + Vector((.58, -1.5, -.1)), k + Vector((0, 0, .05)), 46, 0)
+    st.look(0, k + Vector((-.30, -2.10, -.85)), k + Vector((.18, 0, -.10)), 42, 0)
+    for t in (.38, .48):                                             # 停住看他張嘴，再猛拉開
+        st.look(t, k + Vector((-.30, -2.10 - .1 * t, -.85)), k + Vector((.18, 0, -.10)), 42, 0)
+    st.fstop = lambda t: .66 - .5 * sm(t, .5, 1.0)
+    st.extra.append(lambda t: faces.mouth(lady, .95 * sm(t, .04, .22)) if t < .75 else None)
     st.look(1.0, (-.3, -12.4, 5.2), (0, 0, 7.0), 36, 2, on=(0, 0, 6))
     st.look(2.1, (.2, -12.0, 5.1), (.35, 0, 6.9), 36, 1, on=(0, 0, 6))
     st.look(3.3, (1.6, -8.4, 5.3), (3.2, -1.6, 6.3), 42, 0, on=(3.7, -1.9, 6))
