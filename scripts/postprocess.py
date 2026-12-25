@@ -14,6 +14,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("src")
 ap.add_argument("dst")
 ap.add_argument("--font", default="/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc")
+ap.add_argument("--no-title", action="store_true")
 args = ap.parse_args()
 
 
@@ -56,7 +57,7 @@ def process(src, dst, index=0):
         return f
 
 
-    lines = [("同一招", font(164), 288 * s), ("為什麼他演就很神？", font(88), 424 * s)]
+    lines = [] if args.no_title else [("同一招", font(164), 288 * s), ("為什麼他演就很神？", font(88), 424 * s)]
     shadow = Image.new("RGBA", out.size, (0, 0, 0, 0))
     sd = ImageDraw.Draw(shadow)
     for text, f, cy in lines:
