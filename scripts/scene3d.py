@@ -1,0 +1,663 @@
+"""第 1 集的場景：介於平面剪影與立體之間：人物是黑色剪影，但站在有地板、有桌面的空間裡。
+
+座標：x 向右、y 往畫面深處、z 向上（桌面 z=3.85，地板 z=FLOOR）。
+每鏡回傳攝影機關鍵點 [(時間比例, 位置, 注視點, 鏡頭mm, 側傾度)]。
+"""
+import math
+import random
+
+import bpy
+from mathutils import Matrix, Vector
+
+import storyboard as sb
+
+FLOOR, TOP = 0.2, 3.85
+LIGHTS = []                      # (位置, 強度, 範圍)
+
+
+# ---------------------------------------------------------------- 材質
+def lit(name, base, grain=0.25, scale=1.2, stretch=(1, 1, 1), ambient=0.012):
+    """依照與燈火的距離、面的朝向算明暗：牆、地板、柱子才會有立體感。"""
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    N, K = nt.nodes.new, nt.links.new
+
+    def calc(op, a, b=None):
+        n = N("ShaderNodeMath")
+        n.operation = op
+        for i, v in enumerate((a, b)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                K(v, n.inputs[i])
+        return n.outputs[0]
+
+    def vec(op, a, b, out=0):
+        n = N("ShaderNodeVectorMath")
+        n.operation = op
+        for i, v in enumerate((a, b)):
+            if v is None:
+                continue
+            if isinstance(v, (tuple, Vector)):
+                n.inputs[i].default_value = tuple(v)
+            else:
+                K(v, n.inputs[i])
+        return n.outputs[out]
+
+    geo = N("ShaderNodeNewGeometry")
+    total = None
+    for pos, power, reach in LIGHTS:
+        to = vec("SUBTRACT", tuple(pos), geo.outputs["Position"])
+        dist = vec("LENGTH", to, None, 1)
+        facing = calc("MAXIMUM", vec("DOT_PRODUCT", vec("NORMALIZE", to, None), geo.outputs["Normal"], 1), 0.0)
+        fall = calc("DIVIDE", power, calc("ADD", 1.0, calc("POWER", calc("DIVIDE", dist, reach), 2.0)))
+        part = calc("MULTIPLY", fall, calc("ADD", 0.16, calc("MULTIPLY", facing, 0.84)))
+        total = part if total is None else calc("ADD", total, part)
+    noise = N("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = scale
+    noise.inputs["Detail"].default_value = 5
+    K(vec("MULTIPLY", geo.outputs["Position"], stretch), noise.inputs["Vector"])
+    mottled = calc("ADD", 1.0 - grain, calc("MULTIPLY", noise.outputs[0], grain * 2))
+    e = N("ShaderNodeEmission")
+    e.inputs["Color"].default_value = (*base, 1)
+    K(calc("MULTIPLY", calc("ADD", total, ambient), mottled), e.inputs["Strength"])
+    K(e.outputs[0], N("ShaderNodeOutputMaterial").inputs["Surface"])
+    return m
+
+
+def haze(color, start, span, most):
+    """空氣感：離鏡頭越遠越融進霧光裡。"""
+    skip = ("flame", "glow", "lamp", "fire", "hearth", "wax", "coin", "fog", "pane")
+    for m in bpy.data.materials:
+        if not m.use_nodes or m.name.startswith(skip) or m.get("hazed"):
+            continue
+        nt = m.node_tree
+        out = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
+        if not out or not out.inputs["Surface"].links:
+            continue
+        src = out.inputs["Surface"].links[0].from_socket
+        cam, rng = nt.nodes.new("ShaderNodeCameraData"), nt.nodes.new("ShaderNodeMapRange")
+        rng.inputs["From Min"].default_value, rng.inputs["From Max"].default_value = start, start + span
+        rng.inputs["To Max"].default_value = most
+        em, mix = nt.nodes.new("ShaderNodeEmission"), nt.nodes.new("ShaderNodeMixShader")
+        em.inputs["Color"].default_value = (*color, 1)
+        nt.links.new(cam.outputs["View Distance"], rng.inputs["Value"])
+        nt.links.new(rng.outputs[0], mix.inputs[0])
+        nt.links.new(src, mix.inputs[1])
+        nt.links.new(em.outputs[0], mix.inputs[2])
+        nt.links.new(mix.outputs[0], out.inputs["Surface"])
+        m["hazed"] = 1
+
+
+# ---------------------------------------------------------------- 幾何
+def px(x, y, z):
+    k = sb.PPU * sb.D / (sb.D + y)
+    return 540 + x * k, 960 - (z - 6.4) * k
+
+
+def block(x0, x1, y0, y1, z0, z1, mat, name="block"):
+    v = [(x, y, z) for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)]
+    return sb.mesh(name, v, [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)], mat)
+
+
+def lathe(x, y, z, profile, mat, name="lathe", seg=20):
+    """旋轉體：profile=[(半徑, 高度)]。"""
+    verts = [(x + r * math.cos(a), y + r * math.sin(a), z + h) for r, h in profile
+             for a in (math.tau * i / seg for i in range(seg))]
+    faces = [(j * seg + i, j * seg + (i + 1) % seg, (j + 1) * seg + (i + 1) % seg, (j + 1) * seg + i)
+             for j in range(len(profile) - 1) for i in range(seg)]
+    faces.append(tuple(range((len(profile) - 1) * seg, len(profile) * seg)))
+    return sb.mesh(name, verts, faces, mat)
+
+
+def limb(pts, radii, mat, name="limb"):
+    return sb.tube(name, [Vector(p) for p in pts], radii, mat, seg=8)
+
+
+# ---------------------------------------------------------------- 酒館
+def clear():
+    keep = ("magician_rig",)
+    for o in list(bpy.context.scene.collection.objects):
+        if o.name.startswith(("tree", "woods", "t_", "grass", "ground", "backdrop", "wall", "moon", "fog", "mist")) \
+                and o.name not in keep:
+            bpy.data.objects.remove(o)
+
+
+def halo(x, y, z, r, strength=.3):
+    """柔和光暈：球面越靠邊越透明，沒有硬圈。"""
+    name = f"glow_{strength}"
+    m = bpy.data.materials.get(name)
+    if not m:
+        m = sb.emis(name, (1.0, .80, .42), .5)
+        nt = m.node_tree
+        mix = next(n for n in nt.nodes if n.type == "MIX_SHADER")
+        lw, inv, pw, mul = (nt.nodes.new(t) for t in ("ShaderNodeLayerWeight", "ShaderNodeMath", "ShaderNodeMath", "ShaderNodeMath"))
+        inv.operation, pw.operation, mul.operation = "SUBTRACT", "POWER", "MULTIPLY"
+        lw.inputs["Blend"].default_value = .5
+        inv.inputs[0].default_value, pw.inputs[1].default_value, mul.inputs[1].default_value = 1.0, 3.0, strength / 2
+        nt.links.new(lw.outputs["Facing"], inv.inputs[1])
+        nt.links.new(inv.outputs[0], pw.inputs[0])
+        nt.links.new(pw.outputs[0], mul.inputs[0])
+        nt.links.new(mul.outputs[0], mix.inputs["Fac"])
+    o = ball(x, y, z, r, m)
+    o.data.polygons.foreach_set("use_smooth", [True] * len(o.data.polygons))
+
+
+def flame(x, y, z, s=1.0):
+    halo(x, y, z + .2 * s, .8 * s, .22)
+    lathe(x, y, z, [(.03 * s, 0), (.1 * s, .14 * s), (.075 * s, .3 * s), (.005, .56 * s)],
+          sb.emis("flame", (1.0, .93, .62)), "flame", 12)
+
+
+def ball(x, y, z, r, mat):
+    n = 12
+    return lathe(x, y, z, [(r * math.sin(math.pi * i / n) + 1e-4, -r * math.cos(math.pi * i / n)) for i in range(n + 1)],
+          mat, "ball", 20)
+
+
+def candle(x, y, z=TOP, s=1.0):
+    ink = sb.M_("ink")
+    lathe(x, y, z, [(.4 * s, 0), (.4 * s, .06 * s), (.14 * s, .1 * s)], ink, "dish")
+    lathe(x, y, z + .06, [(.13 * s, 0), (.12 * s, .62 * s)], sb.emis("wax", (.62, .5, .3)), "wax", 14)
+    flame(x, y, z + .7 * s, s)
+
+
+def mug(x, y, z=TOP, tilt=0.0, turn=0.0):
+    ink, band = sb.M_("ink"), sb.emis("band", (.34, .26, .14))
+    e = bpy.data.objects.new("mug", None)
+    bpy.context.scene.collection.objects.link(e)
+    parts = [lathe(0, 0, 0, [(.27, 0), (.25, .72), (.21, .72), (.2, .6)], ink, "mugbody")]
+    parts += [lathe(0, 0, h, [(.285, 0), (.285, .06)], band, "mugband") for h in (.14, .52)]
+    parts.append(limb([(.24, 0, .6), (.48, 0, .52), (.48, 0, .22), (.25, 0, .14)], [.05] * 4, ink, "mughandle"))
+    for o in parts:
+        o.parent = e
+    e.matrix_world = (Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(turn), 4, "Z")
+                      @ Matrix.Rotation(math.radians(tilt), 4, "Y"))
+
+
+def hanging(x, y, z, top=11.0):
+    ink = sb.M_("ink")
+    limb([(x, y, z + .75), (x, y, top)], [.03, .03], ink)
+    lathe(x, y, z + .55, [(.42, 0), (.1, .3)], ink, "cap", 6)
+    lathe(x, y, z, [(.26, 0), (.34, .55)], sb.emis("lamp", (1.0, .88, .52)), "lamp", 6)
+    lathe(x, y, z - .08, [(.36, 0), (.36, .08)], ink, "base", 6)
+    for i in range(6):
+        a = math.tau * i / 6
+        limb([(x + .29 * math.cos(a), y + .29 * math.sin(a), z), (x + .37 * math.cos(a), y + .37 * math.sin(a), z + .56)],
+             [.035, .035], ink)
+    halo(x, y, z + .28, 1.6)
+
+
+def table(turn=-9):
+    """方桌：看得到桌面往後退，略微斜放。"""
+    top = lit("tabletop", (.33, .235, .12), .35, 1.2, (.5, 2.5, 1), .02)
+    ink = sb.M_("ground")
+    parts = [block(-2.7, 2.7, -1.5, 1.5, TOP - .2, TOP, top, "table"),
+             block(-2.7, 2.7, -1.53, -1.5, TOP - .06, TOP, sb.emis("table_rim", (.50, .39, .20)), "rim"),
+             block(-2.5, 2.5, -1.35, 1.35, TOP - .65, TOP - .2, ink, "apron")]
+    parts += [block(x, x + .3, y, y + .3, FLOOR, TOP - .6, ink, "leg") for x in (-2.5, 2.2) for y in (-1.35, 1.05)]
+    M = Matrix.Translation((0, -2.1, 0)) @ Matrix.Rotation(math.radians(turn), 4, "Z")
+    for o in parts:
+        o.matrix_world = M
+
+
+def room(glow=(.3, 6.3), window=3.9, lamp=-2.6, hearth=False):
+    """精簡的酒館：一面被燭光照亮的牆、一扇窗、一根樑、一盞燈。"""
+    clear()
+    gx, gz = glow
+    LIGHTS[:] = [((gx, 4.4, gz), 1.5, 3.6), ((0, -2.1, 6.6), .5, 3.4)] + ([((-6.0, 4.0, 2.4), .9, 2.6)] if hearth else [])
+    block(-22, 22, 7, 7.4, -4, 16, lit("wallp", (.86, .66, .36), .42, .5), "backwall")
+    ink = sb.M_("ground")
+    wood = lit("beam", (.085, .06, .032), .3, 1.0, ambient=.05)
+    block(-22, 22, 6.7, 7, FLOOR, 1.5, wood, "wainscot")
+    block(-22, 22, -26, 7, FLOOR - .3, FLOOR, lit("floorp", (.36, .25, .12), .4, .9, (2.5, .35, 1), .01), "floor")
+    for i in range(15):                                          # 寬地板縫，往深處收
+        x = -14 + i * 2
+        block(x, x + .06, -26, 6.7, FLOOR, FLOOR + .01, wood, "seam")
+    for y in (-6.0, .4, 6.2):                                    # 三根樑往後退
+        block(-22, 22, y - .3, y + .3, 10.5, 11.3, wood, "beam")
+    for x in (-5.9, 6.3):                                        # 左右各一根柱子
+        block(x - .3, x + .3, 5.9, 6.5, FLOOR, 11, wood, "post")
+    if window is not None:
+        far = sb.emis("wall_far", (.17, .13, .07), .8)
+        w = window
+        arch = [(w + 1.2 * math.cos(a), 6.9, 7.6 + 1.2 * math.sin(a)) for a in (math.pi * i / 16 for i in range(17))]
+        ring = [(w + 1.2, 6.9, 4.9)] + arch + [(w - 1.2, 6.9, 4.9)]
+        limb(ring + [ring[0]], [.12] * (len(ring) + 1), far)
+        for k in range(-4, 7):
+            for sg in (1, -1):
+                seg = [(w + sg * (t * .62 - k * .8), 6.9, 4.9 + t) for t in [i * .1 for i in range(40)]]
+                seg = [q for q in seg if abs(q[0] - w) < 1.15 and (q[2] < 7.6 or math.hypot(q[0] - w, q[2] - 7.6) < 1.15)]
+                if len(seg) > 2:
+                    limb([seg[0], seg[-1]], [.035, .035], far)
+    if hearth:                                                   # 壁爐只留輪廓與火
+        block(-8.6, -3.6, 6.2, 7, 4.4, 4.9, ink, "mantel")
+        for a in (-8.3, -4.6):
+            block(a, a + .7, 6.2, 7, FLOOR, 4.4, ink, "jamb")
+        block(-7.6, -4.6, 6.7, 6.8, FLOOR, 4.4, sb.emis("hearth", (.80, .58, .29)), "hearthback")
+        random.seed(5)
+        for i in range(9):
+            x, h = -7.2 + i * .28, random.uniform(1.2, 2.7)
+            lathe(x, 6.4, FLOOR + 1.0, [(.2, 0), (.26, h * .25), (.12, h * .65), (.01, h)],
+                  sb.emis("fire", (.99, .9, .58)), "swayfire", 8)["pivot"] = (x, 6.4, FLOOR + 1)
+    if lamp is not None:
+        hanging(lamp, 1.2, 8.7)
+    table()
+    haze((.36, .25, .115), 15, 26, .42)
+
+
+# ---------------------------------------------------------------- 觀眾：跟主角同一套骨架，換髮型與衣服
+def villager(src, kind):
+    """src=老達的骨架。kind：lady 盤髮長裙、cap 扁帽小鬍子、cloak 寬簷帽斗篷、youth 長髮青年。"""
+    rig = sb.copy_rig(src)
+    sb.drop(rig, "cut", "tophat", "hatband", "cape", "collar", "goatee", "tail", "hair", "lapel", "bow")
+    if kind == "lady":
+        sb.drop(rig, "chin", "coat_front")
+    ink, deep, cloth = sb.M_("ink"), sb.M_("ink_deep"), sb.M_("cloth")
+    rng = random.Random(kind)
+
+    def add(pts, radii, bone, mat=ink, **kw):
+        o = sb.tube("v_part", [sb.P(*q) for q in pts], [sb.R(r) for r in radii], mat, **kw)
+        sb.attach(o, rig, bone)
+
+    def strand(x, y, dx, dy, w=7):
+        d = rng.uniform(-.3, .3)
+        add([(x, y, d), (x + dx * .5 + rng.uniform(-5, 5), y + dy * .5, d), (x + dx, y + dy, d)], (w, w * .7, .6), "head", deep)
+
+    if kind == "lady":
+        add([(596, 676, 0), (640, 664, 0), (676, 694, 0), (680, 740, 0)], (20, 34, 32, 14), "head", deep)
+        add([(668, 662, 0), (690, 640, 0), (706, 622, 0)], (24, 30, 14), "head", deep)
+        for i in range(7):
+            strand(684 + i * 3, 640 + i * 14, rng.uniform(16, 34), rng.uniform(-14, 26), 5)
+        add([(612, 850, 0), (660, 842, 0), (706, 866, 0), (738, 960, 0)], (34, 44, 40, 5), "chest", cloth)
+        add([(664, 1080, 0), (668, 1190, 0), (674, 1400, 0), (682, 1690, 0)], (40, 72, 104, 142), "pelvis", cloth)
+    elif kind == "cap":
+        add([(556, 690, 0), (600, 672, 0), (652, 662, 0), (694, 690, 0)], (6, 24, 36, 20), "head", ink)
+        for i in range(8):
+            strand(664 + rng.uniform(0, 18), 706 + i * 7, rng.uniform(14, 28), rng.uniform(4, 20), 6)
+        add([(588, 762, -.1), (566, 766, -.1), (544, 754, -.1)], (9, 8, 1), "head", deep)
+        add([(640, 860, 0), (660, 1000, 0), (676, 1180, 0), (700, 1340, 0)], (52, 48, 62, 78), "spine", cloth, squash=.6)
+        add([(612, 838, 0), (650, 846, -.1), (694, 832, 0)], (16, 20, 16), "chest", ink)
+    elif kind == "cloak":
+        add([(520, 704, 0), (575, 688, 0), (640, 680, 0), (735, 694, 0)], (3, 11, 13, 3), "head", ink, squash=5)
+        add([(640, 690, 0), (646, 640, 0), (662, 596, 0)], (52, 44, 22), "head", ink)
+        add([(596, 772, -.05), (580, 806, -.05), (572, 836, -.05)], (22, 14, 1), "head", deep)
+        add([(640, 826, 0), (662, 900, 0), (690, 1060, 0), (716, 1300, 0)], (40, 74, 92, 116), "chest", cloth, squash=.7)
+    else:
+        for i in range(26):
+            a = math.radians(rng.uniform(5, 150))
+            strand(630 + 50 * math.cos(a), 716 - 56 * math.sin(a), 24 + 16 * math.cos(a), rng.uniform(50, 118), 9)
+        add([(604, 672, 0), (650, 660, 0), (684, 700, 0)], (16, 26, 26), "head", deep)
+        add([(645, 850, 0), (658, 985, 0), (670, 1130, 0)], (50, 44, 50), "spine", cloth, squash=.6)
+    return rig
+
+
+def folk(rig, x, y, right, scale=.80, lean=0.0, hand=(1.5, .5), other=(.9, .45), turn=0.0, nod=0.0):
+    """擺一位觀眾；turn 正值＝往鏡頭這邊側轉。hand/other 是兩手相對骨盆的位置（往面向的方向為正）。"""
+    f = 1 if right else -1
+    at = put(rig, x, y, FLOOR + 4.1 * scale, scale, -f * lean, right)
+    if nod:
+        sb.aim(rig, "head", *at(f * nod, 3.45), y)
+    for side, (hx, hz) in (("L", hand), ("R", other)):
+        up = hz > 1.5
+        sb.arm(rig, side, at(f * (.75 if not up else hx * .75), .75 if not up else 1.9), at(f * hx, hz),
+               at(f * (hx + (.35 if not up else .1)), hz + (.02 if not up else .5)), y)
+    if turn:
+        spin(rig, -turn if right else turn)
+    return rig
+
+
+def cast(master, *kinds):
+    """一次做好需要的觀眾（要在角色擺姿勢之前複製）。"""
+    return [villager(master, k) for k in kinds]
+
+
+def spin(rig, deg):
+    p = rig.matrix_world @ rig.pose.bones["pelvis"].head
+    rig.matrix_world = (Matrix.Translation(p) @ Matrix.Rotation(math.radians(deg), 4, "Z")
+                        @ Matrix.Translation(-p) @ rig.matrix_world)
+    bpy.context.view_layer.update()
+
+
+def put(rig, x, y, z, scale, lean=0.0, right=False):
+    sb.stand(rig, *px(x, y, z), scale, y, face_right=right, lean=lean)
+    return lambda dx, dz: px(x + dx * scale, y, z + dz * scale)
+
+
+def lao_da(master, x=1.0, y=.2, lean=0.0, offer=0.0):
+    """老達站在桌後，左手把硬幣遞到桌子中間。"""
+    at = put(master, x, y, 3.65, .84, lean)
+    sb.arm(master, "L", at(-.95, 1.1 + .3 * offer), at(-1.75, .75 + .9 * offer), at(-2.05, .8 + 1.0 * offer), y)
+    sb.arm(master, "R", at(.7, 1.0), at(-.25, .4), at(-.6, .4), y)
+    spin(master, 24)
+
+
+def xiao_cai(xc, x=3.35, y=-1.3, turn=-16, droop=0.0, lift=0.0, scale=.76):
+    at = put(xc, x, y, FLOOR + 4.1 * scale, scale)
+    if droop:
+        sb.aim(xc, "neck", *at(-.7 * droop - .05, 2.75 - .5 * droop), y)
+        sb.aim(xc, "head", *at(-1.35 * droop - .05, 3.3 - 1.6 * droop), y)
+    sb.arm(xc, "L", at(-.7, .75 + lift), at(-1.5, .45 + lift * 1.9), at(-1.9, .5 + lift * 2.2), y)
+    sb.arm(xc, "R", at(.6, .7), at(-.1, .3), depth=y)
+    if turn:
+        spin(xc, turn)
+
+
+def hand_at(rig):
+    return rig.matrix_world @ rig.pose.bones["hand.L"].tail
+
+
+def coin3(c, r=.17):
+    before = set(bpy.data.objects.keys())
+    sb.coin(*px(*c), r * sb.PPU * sb.D / (sb.D + c[1]), c[1])
+    return before
+
+
+# ---------------------------------------------------------------- 樹林
+def tree(x, y, h, r, seed, lean=0.0):
+    rng = random.Random(seed)
+    mat = sb.M_("ground")
+    out = []
+
+    def grow(p, d, length, rad, level):
+        pts, n = [p], 5 if level == 0 else 4
+        for _ in range(n):
+            d = (d + Vector([rng.uniform(-.28, .28) for _ in range(3)]) * (.55 if level == 0 else 1.1)).normalized()
+            p = p + d * length / n
+            pts.append(p)
+        radii = [max(rad * (1 - .75 * i / n), .012) for i in range(n + 1)]
+        if level == 0:
+            radii[0] *= 1.7
+        out.append(sb.tube("scroll_tree", pts, radii, mat, seg=9 if level == 0 else 5))
+        if level < 3:
+            for _ in range(5 if level == 0 else 3):
+                i = rng.randint(2, n)
+                side = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-.15, .75))).normalized()
+                grow(pts[i], (d * .45 + side).normalized(), length * rng.uniform(.38, .58), radii[i] * .62, level + 1)
+
+    grow(Vector((x, y, FLOOR - .2)), Vector((lean, 0, 1)).normalized(), h, r, 0)
+    return out
+
+
+def sky(moon):
+    """天空做成環繞整個場景的背景，鏡頭轉到哪都是真的遠方。"""
+    w = bpy.data.worlds.new("night")
+    bpy.context.scene.world = w
+    w.use_nodes = True
+    nt = w.node_tree
+    nt.nodes.clear()
+    N, K = nt.nodes.new, nt.links.new
+    tc, dot, ramp, noise, add = (N("ShaderNodeTexCoord"), N("ShaderNodeVectorMath"), N("ShaderNodeValToRGB"),
+                                 N("ShaderNodeTexNoise"), N("ShaderNodeMath"))
+    dot.operation = "DOT_PRODUCT"
+    dot.inputs[1].default_value = Vector(moon).normalized()
+    K(tc.outputs["Generated"], dot.inputs[0])
+    noise.inputs["Scale"].default_value, noise.inputs["Detail"].default_value = 3.2, 6
+    K(tc.outputs["Generated"], noise.inputs["Vector"])
+    off = N("ShaderNodeMath")
+    off.operation = "MULTIPLY_ADD"
+    off.inputs[1].default_value, off.inputs[2].default_value = .20, -.10
+    K(noise.outputs[0], off.inputs[0])
+    K(dot.outputs["Value"], add.inputs[0])
+    K(off.outputs[0], add.inputs[1])
+    cr = ramp.color_ramp
+    for p, c in ((.1, (.02, .014, .007)), (.6, (.055, .038, .018)), (.85, (.12, .084, .039)), (1.0, (.23, .163, .077))):
+        el = cr.elements.new(p)
+        el.color = (*c, 1)
+    cr.elements.remove(cr.elements[0])
+    cr.elements.remove(cr.elements[-1])
+    K(add.outputs[0], ramp.inputs[0])
+    disc, mix, bg = N("ShaderNodeMapRange"), N("ShaderNodeMix"), N("ShaderNodeBackground")
+    disc.inputs["From Min"].default_value, disc.inputs["From Max"].default_value = .9905, .9925
+    K(dot.outputs["Value"], disc.inputs["Value"])
+    mix.data_type = "RGBA"
+    K(disc.outputs[0], mix.inputs["Factor"])
+    K(ramp.outputs[0], mix.inputs[6])
+    mix.inputs[7].default_value = (1.5, 1.25, .8, 1)
+    K(mix.outputs[2], bg.inputs["Color"])
+    K(bg.outputs[0], N("ShaderNodeOutputWorld").inputs["Surface"])
+
+
+def forest(moon=(6, 7.6), near=True):
+    """精簡的樹林：月亮、幾棵樹分三層，地面是一條黑色剪影。"""
+    clear()
+    sky((moon[0] / 60, 1, .13))
+    x, z = moon
+    disc = lathe(0, 0, 0, [(.001, 0), (5.2, 0), (5.2, .01)], sb.emis("lamp_moon", (.97, .90, .68)), "moon", 64)
+    disc.matrix_world = Matrix.Translation((x * 5, 58, z * 2.2)) @ Matrix.Rotation(math.pi / 2, 4, "X")
+    ink = sb.M_("ground")
+    rng = random.Random(8)
+    LIGHTS[:] = [((4, 26, 14), 1.5, 14.0), ((-2.6, -1.0, 3.0), .5, 1.8)]
+    path = lit("path", (.36, .255, .125), .5, .7, (.3, 1.3, 1), .015)
+    verts, faces, nx, ny = [], [], 70, 24
+    for j in range(ny):
+        for i in range(nx):
+            y = -20 + 60 * j / (ny - 1)
+            verts.append((-60 + 120 * i / (nx - 1), y, FLOOR + min(max(abs(y + .3) - 2.6, 0) * .10, 1.5) * rng.uniform(.6, 1.2)))
+    for j in range(ny - 1):
+        for i in range(nx - 1):
+            a = j * nx + i
+            faces.append((a, a + 1, a + nx + 1, a + nx))
+    sb.mesh("terrain", verts, faces, path)
+    spots = [(-8, 3.4, 13, .34), (6.5, 4.2, 14, .38), (-21, 3.8, 13, .34), (-16, 13, 14, .4), (-3, 15, 14, .4),
+             (12, 14, 15, .42), (-30, 14, 14, .4), (24, 15, 14, .4)]
+    if near:
+        spots += [(-11, -5.0, 14, .28)]
+    for k, (a, y, h, r) in enumerate(spots):
+        tree(a, y, h, r, 40 + k, rng.uniform(-.12, .12))
+    for k in range(150):
+        a, y = rng.uniform(-34, 34), rng.choice((rng.uniform(-7, -3.4), rng.uniform(2.6, 8)))
+        h, w = rng.uniform(.3, 1.0), rng.uniform(-.4, .4)
+        sb.mesh("scroll_grass", [(a - .04, y, FLOOR), (a + .04, y, FLOOR), (a + w, y, FLOOR + .3 + h)], [(0, 1, 2)], ink)
+    haze((.15, .106, .05), 13, 30, .78)
+
+
+def walkers(master, xc, mx=-.9, gx=2.35):
+    """兩人往左走；提燈掛在老達手上。"""
+    for rig, x, y, z, s in ((master, mx, 0, 3.72, .86), (xc, gx, -.4, 3.08, .70)):
+        at = put(rig, x, y, z, s)
+        front, back = ("L", "R") if sb.POSE else ("R", "L")
+        sb.aim(rig, f"thigh.{front}", *at(-.6, -1.66), y)
+        sb.aim(rig, f"shin.{front}", *at(-1.0, -3.73), y)
+        sb.aim(rig, f"thigh.{back}", *at(.53, -1.66), y)
+        sb.aim(rig, f"shin.{back}", *at(1.27, -3.53), y)
+        rig["at"] = 1
+    at = lambda dx, dz: px(mx + dx * .86, 0, 3.72 + dz * .86)
+    sb.arm(master, "L", at(-1.0, .85), at(-1.65, .9), at(-1.9, .85), 0)
+    h = hand_at(master)
+    ink = sb.M_("ink")
+    x, y, z = h.x, h.y, h.z - 1.15
+    limb([(x, y, h.z), (x, y, z + .72)], [.02, .02], ink)
+    lathe(x, y, z + .5, [(.3, 0), (.08, .24)], ink, "cap", 6)
+    lathe(x, y, z, [(.19, 0), (.24, .5)], sb.emis("lamp", (1.0, .88, .52)), "lamp", 6)
+    lathe(x, y, z - .07, [(.27, 0), (.27, .07)], ink, "base", 6)
+    for i in range(6):
+        a = math.tau * i / 6
+        limb([(x + .21 * math.cos(a), y + .21 * math.sin(a), z), (x + .26 * math.cos(a), y + .26 * math.sin(a), z + .5)],
+             [.025, .025], ink)
+    halo(x, y, z + .25, 2.0, .45)
+
+
+# ---------------------------------------------------------------- 九鏡
+def gone(*rigs):
+    for r in rigs:
+        sb.remove([*r.children, r])
+
+
+def shot1():
+    """前景斗篷客的背影慢慢滑開，露出一桌聊天的人。"""
+    p = sb.POSE
+    master, xc = sb.load()
+    lady, cap, cloak, youth = cast(master, "lady", "cap", "cloak", "youth")
+    gone(master)
+    room()
+    folk(cap, -3.3, -1.2, True, lean=-3 + 7 * p, hand=(1.35, .55 + 1.0 * p), nod=.35, turn=-14)
+    folk(lady, -1.1, .7, True, .78, lean=5 - 8 * p, hand=(1.2, .6 + .5 * (1 - p)), turn=24)
+    folk(youth, 1.45, .7, False, .79, lean=-4 + 9 * p, hand=(1.4, .6 + .7 * p), turn=26)
+    folk(cloak, -2.6, -6.4, True, .86, lean=3 * p, turn=-38)
+    xiao_cai(xc)
+    candle(.1, -2.0)
+    mug(-1.75, -1.9, TOP + .8 * p, tilt=-16 * p, turn=170)
+    mug(1.0, -1.6)
+    mug(2.0, -2.5, turn=30)
+    return [(0, (-5.6, -15.6, 8.6), (-.6, -.6, 5.3), 34, -2), (.5, (-1.8, -14.2, 7.9), (-.1, -.8, 5.1), 34, 0),
+            (1, (2.6, -11.6, 7.0), (.1, -.8, 5.0), 35, 1)]
+
+
+def closeup(master_hand):
+    p = sb.POSE
+    master, xc = sb.load()
+    a, b = cast(master, "cap", "lady")
+    gone(master if not master_hand else xc)
+    who = master if master_hand else xc
+    room(glow=(-.4, 6.2), window=None, lamp=None)
+    looking = master_hand or p                          # 小菜那次，大家手都張開了才轉頭
+    folk(a, -4.3, 1.4, True, .84, lean=8 if master_hand else 0, turn=14)
+    folk(b, -2.4, 2.4, bool(looking), .82, lean=7 if master_hand else 0, turn=24)
+    if master_hand:
+        put(master, 3.3, -2.1, 3.2, .84)
+    else:
+        put(xc, 3.1, -2.1, 3.3, .84)
+    for o in list(who.children):                        # 特寫手接到身體上，拿掉原本的左手
+        if o.parent_bone.endswith(".L") and not o.parent_bone.startswith(("thigh", "shin", "foot")):
+            bpy.data.objects.remove(o)
+    s = .56
+    sb.big_hand(master=master_hand, ox=20, oy=50, s=s, fist=not p, depth=-2.4)
+    sb.coin(540 + (655 - 540) * s + 20, 960 + (1108 - 960) * s + 50, 50 * s, -2.4 - .55 * s - .12)
+    candle(-2.0, -1.6)
+    mug(-.9, -1.4, turn=60)
+
+
+def shot2():
+    """小菜的手；後面的人還在聊，等轉過頭，硬幣已經不見。"""
+    closeup(False)
+    return [(0, (3.9, -9.4, 5.0), (.45, -1.8, 5.55), 37, -4), (.5, (.8, -9.2, 5.6), (.25, -1.8, 5.6), 38, 0),
+            (1, (-2.7, -8.6, 6.5), (.25, -1.7, 5.55), 37, 2)]
+
+
+def shot3():
+    """從聊天的兩人滑過去，停在垂頭的小菜。"""
+    p = sb.POSE
+    master, xc = sb.load()
+    lady, cap, youth = cast(master, "lady", "cap", "youth")
+    gone(master)
+    room(glow=(2.2, 6.0), window=-3.4, lamp=None)
+    folk(cap, -3.3, -1.2, True, lean=4, hand=(1.4, .55 + .3 * p), turn=-14)
+    folk(youth, -.7, .7, not p, .79, lean=3, hand=(1.3, .6), turn=26)
+    folk(lady, -3.4, -6.6, True, .84, lean=4 * p, turn=-40)
+    xiao_cai(xc, 3.1, -.9, droop=1.0 * p, scale=.80)
+    candle(-.6, -2.0)
+    mug(-1.8, -1.9, turn=190)
+    mug(1.1, -2.4, turn=20)
+    return [(0, (-5.2, -13.0, 6.9), (-.9, -.6, 5.4), 34, -1), (.5, (-.8, -12.2, 6.6), (1.0, -.8, 5.3), 36, 0),
+            (1, (1.2, -8.2, 5.9), (2.55, -1.1, 5.15), 38, 1)]
+
+
+def shot4():
+    """從爐火橫移過來，停在老達身上；他一開口，大家轉向他。"""
+    p = sb.POSE
+    master, xc = sb.load()
+    cap, lady, cloak = cast(master, "cap", "lady", "cloak")
+    room(glow=(.8, 6.4), window=None, lamp=4.4, hearth=True)
+    lao_da(master, offer=.75 * p)
+    xiao_cai(xc, 3.7, -1.5, scale=.72)
+    folk(cap, -3.3, -1.2, True, lean=6 * p, hand=(1.35, .5), turn=-14)
+    folk(lady, -1.45, .7, bool(p), .78, lean=3, turn=24)
+    folk(cloak, -3.4, -6.4, True, .86, turn=-38)
+    candle(-2.35, -2.3)
+    mug(-1.3, -2.6, turn=190)
+    mug(2.1, -2.4)
+    return [(0, (-7.4, -11.6, 5.7), (-3.6, 1.0, 5.0), 34, 2), (.5, (-4.2, -13.0, 6.6), (-.8, -.4, 5.2), 34, 0),
+            (1, (2.2, -10.4, 6.8), (.3, -.2, 5.5), 36, 0)]
+
+
+def close_in(p, master, xc, cap, lady, youth):
+    lao_da(master, lean=5 * p, offer=1.0)
+    xiao_cai(xc, 3.9 - .3 * p, -1.5, scale=.72)
+    folk(cap, -4.3 + .6 * p, -1.2, True, lean=15 * p, hand=(1.35, .5), turn=-14)
+    folk(lady, -2.55 + .45 * p, .7, True, .78, lean=11 * p, hand=(1.2, .55), turn=24)
+    folk(youth, 3.1 - .45 * p, .7, False, .78, lean=10 * p, hand=(1.2, .55), turn=26)
+
+
+def shot5():
+    """慢慢推近，大家也一起靠過來。"""
+    p = sb.POSE
+    master, xc = sb.load()
+    cap, lady, youth = cast(master, "cap", "lady", "youth")
+    room(glow=(-.3, 6.0), lamp=None, window=None)
+    close_in(p, master, xc, cap, lady, youth)
+    coin3(hand_at(master) + Vector((0, -.12, .12)))
+    candle(2.45, -2.4)
+    mug(-1.9, -1.7, TOP + .6 * (1 - p), turn=190)
+    mug(1.6, -2.6, TOP + .6 * (1 - p), turn=20)
+    return [(0, (4.2, -13.6, 8.0), (.2, -1.0, 5.1), 34, 2), (.5, (2.2, -11.2, 6.7), (0, -.8, 5.3), 35, 0),
+            (1, (-1.0, -8.0, 5.7), (-.35, -.2, 5.5), 36, -1)]
+
+
+def shot6():
+    """老達的手，鏡頭慢慢繞；後面的人全都湊過來看。"""
+    closeup(True)
+    return [(0, (-3.2, -8.8, 4.8), (.3, -1.8, 5.5), 37, 3), (.5, (-.2, -9.0, 5.6), (.25, -1.8, 5.55), 38, 0),
+            (1, (3.4, -8.8, 6.8), (.25, -1.7, 5.5), 37, -3)]
+
+
+def shot7():
+    """鏡頭往後一退，整桌人跳起來。"""
+    p = sb.POSE
+    master, xc = sb.load()
+    cap, lady, youth = cast(master, "cap", "lady", "youth")
+    room(glow=(0, 6.8), lamp=None, window=None)
+    if p:
+        lao_da(master, offer=1.0)
+        xiao_cai(xc, 3.9, -1.5, lift=.5, scale=.72)
+        folk(cap, -4.1, -1.2, True, lean=-9, hand=(1.1, 3.5), other=(.1, 3.7), turn=-14)
+        folk(lady, -2.3, .7, True, .78, lean=-7, hand=(.75, 2.9), other=(.45, 2.7), turn=24)
+        folk(youth, 3.1, .7, False, .78, lean=-9, hand=(.9, 3.7), other=(-.2, 3.6), turn=26)
+    else:
+        close_in(1, master, xc, cap, lady, youth)
+    candle(2.45, -2.4)
+    mug(-1.9, -1.7, TOP + .22 * p, tilt=-88 * p, turn=170)
+    mug(1.6, -2.6, turn=20)
+    return [(0, (-.8, -8.2, 5.7), (-.35, -.2, 5.5), 36, -1), (.36, (-.6, -7.9, 5.7), (-.35, -.2, 5.5), 36, -1),
+            (.62, (-2.4, -14.0, 8.0), (-.1, -.6, 5.6), 34, 2), (1, (2.0, -10.8, 6.8), (1.5, -.8, 5.3), 35, 0)]
+
+
+def shot8():
+    """跟著兩人走，樹一層層往後退。"""
+    master, xc = sb.load()
+    forest()
+    walkers(master, xc)
+    y = -.4
+    at = lambda dx, dz: px(2.35 + dx * .7, y, 3.08 + dz * .7)
+    sb.aim(xc, "head", *at(-1.1, 3.0), y)
+    sb.arm(xc, "L", at(-.55, .7), at(-.95, 0), at(-1.0, -.3), y)
+    sb.arm(xc, "R", at(.55, .7), at(.4, -.2), depth=y)
+    return [(0, (-6.4, -12.0, 3.6), (.1, 0, 4.5), 34, 2), (.5, (-.6, -13.0, 4.5), (.5, 0, 4.6), 34, 0),
+            (1, (5.0, -11.0, 5.4), (.6, 0, 4.6), 35, -1)]
+
+
+def shot9():
+    """小菜靠過去；鏡頭慢慢拉遠升高，月亮在兩人上方。"""
+    p = sb.POSE
+    master, xc = sb.load()
+    forest(moon=(-1.6, 7.4), near=False)
+    gx = 2.35 - .75 * p
+    walkers(master, xc, gx=gx)
+    y = -.4
+    at = lambda dx, dz: px(gx + dx * .7, y, 3.08 + dz * .7)
+    if p:
+        sb.aim(xc, "spine", *at(-.35, 1.2), y)
+        sb.aim(xc, "head", *at(-1.0, 3.5), y)
+    sb.arm(xc, "L", at(-.7, .8), at(-1.2, .2 + .6 * p), depth=y)
+    sb.arm(xc, "R", at(.5, .6), at(.4, -.3), depth=y)
+    return [(0, (-3.4, -9.4, 4.0), (.2, 0, 5.0), 34, -1), (.5, (1.4, -11.0, 4.6), (.2, 0, 5.6), 34, 0),
+            (1, (5.0, -13.2, 6.6), (0, .4, 6.4), 33, 1)]
+
+
+SHOTS = [shot1, shot2, shot3, shot4, shot5, shot6, shot7, shot8, shot9]

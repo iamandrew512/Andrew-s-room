@@ -15,6 +15,7 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 from PIL import Image, ImageDraw, ImageFilter
 
+import scene3d
 import storyboard as sb
 from ep1_script import PAUSE, PAUSE_LAST, SHOTS
 
@@ -27,21 +28,10 @@ BASE = [4, 6, 6, 9, 5, 5, 6, 10, 7]        # 分鏡表的秒數
 TRANS = ["", "shadow", "ink", "bleach", "shadow", "dive", "bleach", "ink", "shadow"]
 # 動作發生的區間（佔鏡頭長度的比例）
 MOVE = [None, (.40, .55), (.30, .60), (.40, .62), (.12, .60), (.48, .56), (.34, .44), None, (.40, .85)]
-# 每鏡攝影機起點→終點：(水平角, 俯角, 畫面涵蓋高度px, 注視點x, 注視點y, 注視點深度, 側傾)
-CAM = [
-    ((-22, 16, 2250, 540, 960, 0, 0), (8, 5, 1700, 450, 1080, 0, 0)),
-    ((24, -6, 2150, 540, 980, -2, -4), (-8, 3, 1620, 520, 960, -2, 1)),
-    ((18, 8, 1900, 540, 1040, 0, 0), (-10, 3, 1180, 680, 1110, 0, 0)),
-    ((-24, 9, 1950, 480, 1050, 0, 0), (14, 6, 1720, 580, 1080, 0, 0)),
-    ((14, 14, 2000, 540, 1100, 0, 0), (-10, 4, 1220, 450, 1110, -1, 0)),
-    ((-28, 8, 1950, 560, 990, -2, 0), (18, 0, 1650, 520, 960, -2, 0)),
-    ((0, 0, 1350, 500, 1080, 0, 0), (16, 8, 2050, 545, 1010, 0, 2)),
-    ((22, 2, 1900, 620, 1050, 0, 0), (-16, 7, 1750, 540, 1060, 0, 0)),
-    ((-10, 1, 1500, 470, 1050, 0, 0), (12, 14, 2150, 540, 940, 0, 0)),
-]
+WALK = 1.7                                 # 回家路上每秒走幾單位
+RES = 50                                   # 算圖解析度（%）
 LEAD = 0.45                                # 每鏡開頭留給轉場的時間
 GRIP = {1: (.10, .24, .36, .50), 5: (.16, .38, .56, .80)}   # 手：開始握、握緊、開始開、全開
-DIST = 17.0                                # 攝影機距離（越近透視越強）
 
 
 def ease(t):
@@ -50,47 +40,45 @@ def ease(t):
 
 
 def build(n, pose):
-    """執行分鏡函式但不算圖，回傳字幕；場景停留在 Blender 裡。"""
-    got = {}
+    """搭出第 n 鏡的場景，回傳攝影機路徑。"""
     sb.POSE = pose
-
-    def keep(img, items):
-        got["text"] = items
-        return img
-
-    sb.write, sb.save = keep, lambda img, name: None
-    sb.render = lambda name, frame=None: Image.new("RGBA", (W, H))
-    sb.SHOTS[n][0]()
-    return got["text"]
+    return scene3d.SHOTS[n]()
 
 
 def state():
     bpy.context.view_layer.update()
     st = {}
     for o in bpy.context.scene.collection.objects:
-        if o.parent is None and o.type in ("MESH", "ARMATURE"):
+        if o.parent is None and o.type in ("MESH", "ARMATURE", "EMPTY"):
             bones = {b.name: b.matrix_basis.copy() for b in o.pose.bones} if o.type == "ARMATURE" else {}
             verts = [v.co.copy() for v in o.data.vertices] if o.type == "MESH" else []
             st[o.name] = (o.matrix_world.copy(), bones, verts)
     return st
 
 
-def place_camera(n, u, t, lens_s, shake):
-    a, b = CAM[n]
-    k = ease(u) * 0.8 + u * 0.2                    # 起步、收尾柔和，中段不停
-    az, el, hpx, cx, cy, cd, roll = (x + (y - x) * k for x, y in zip(a, b))
-    az += 1.2 * math.sin(t * 1.3)                  # 手持感
-    el += 0.6 * math.sin(t * 1.9)
-    target = sb.P(cx, cy, cd) + Vector((shake[0], 0, shake[1]))
-    az, el = math.radians(az), math.radians(el)
-    pos = target + DIST * Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
+def place_camera(path, u, t, shake):
+    """沿著空間曲線走的攝影機：位置、注視點、鏡頭、側傾都平滑通過每個關鍵點。"""
+    u = ease(u) * 0.55 + u * 0.45                       # 起步、收尾柔和，中段不停
+    keys = [(k[0], (*k[1], *k[2], k[3], k[4])) for k in path]
+    i = max(min(next((j for j, k in enumerate(keys) if k[0] >= u), len(keys) - 1), len(keys) - 1), 1)
+    (t1, b), (t2, c) = keys[i - 1], keys[i]
+    t0, a = keys[i - 2] if i > 1 else (t1 - (t2 - t1), b)
+    t3, d = keys[i + 1] if i + 1 < len(keys) else (t2 + (t2 - t1), c)
+    h, w = t2 - t1, min(max((u - t1) / (t2 - t1), 0), 1)
+    v = []
+    for p0, p1, p2, p3 in zip(a, b, c, d):
+        m1, m2 = (p2 - p0) / (t2 - t0) * h, (p3 - p1) / (t3 - t1) * h
+        v.append((2 * w ** 3 - 3 * w ** 2 + 1) * p1 + (w ** 3 - 2 * w ** 2 + w) * m1
+                 + (3 * w ** 2 - 2 * w ** 3) * p2 + (w ** 3 - w ** 2) * m2)
+    pos, target = Vector(v[:3]), Vector(v[3:6])
+    pos += Vector((.05 * math.sin(t * 1.3) + shake[0], 0, .04 * math.sin(t * 1.9) + shake[1]))     # 手持感
     cam = bpy.context.scene.camera
     cam.location = pos
     q = (target - pos).to_track_quat("-Z", "Y")
-    cam.rotation_euler = (q @ Quaternion((0, 0, 1), math.radians(roll))).to_euler()
-    cam.data.lens = 36.0 * DIST / (hpx / sb.PPU)
-    cam.data.dof.focus_distance = DIST
-    cam.data.dof.aperture_fstop = 0.22
+    cam.rotation_euler = (q @ Quaternion((0, 0, 1), math.radians(v[7]))).to_euler()
+    cam.data.lens = v[6]
+    cam.data.dof.focus_distance = (target - pos).length
+    cam.data.dof.aperture_fstop = 0.16
 
 
 def render(picks):
@@ -98,15 +86,16 @@ def render(picks):
         folder = os.path.join(FRAMES, str(n + 1))
         raw = os.path.join(folder, "raw")
         os.makedirs(raw, exist_ok=True)
-        text0 = build(n, 0)
+        build(n, 0)
         old = state()
         objs0 = set(old)
-        text1 = build(n, 1)
+        path3d = build(n, 1)
         new = state()
-        json.dump([text0, text1], open(os.path.join(folder, "text.json"), "w"), ensure_ascii=False)
         sc = bpy.context.scene
-        sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = W, H, 50
-        sc.cycles.samples = 10
+        sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = W, H, RES
+        sc.cycles.samples = 12
+        sc.cycles.use_denoising = True
+        sc.cycles.denoiser = "OPENIMAGEDENOISE"
         sc.render.use_persistent_data = True
         L = BASE[n]
         count = int(round(L * AFPS))
@@ -130,7 +119,11 @@ def render(picks):
                 o = sc.collection.objects[name]
                 if name in objs0:
                     w0, b0, v0 = old[name]
-                    o.matrix_world = w0.lerp(world, m)
+                    M = w0.lerp(world, m)
+                    if o.type == "ARMATURE":            # 以骨盆為軸心轉身，不會甩出去
+                        hip = o.data.bones["pelvis"].head_local
+                        M.translation += (w0 @ hip).lerp(world @ hip, m) - M @ hip
+                    o.matrix_world = M
                     for bn, mat in bones.items():
                         o.pose.bones[bn].matrix_basis = b0[bn].lerp(mat, m)
                     if len(v0) == len(verts) and any((p - q).length > 1e-4 for p, q in zip(v0, verts)):
@@ -141,13 +134,15 @@ def render(picks):
                     o.hide_render = m < 0.5
                 if n in GRIP and name.startswith("coin"):
                     o.hide_render = u > GRIP[n][1]
-                if name.startswith("sway"):         # 枝葉與薄紗輕輕飄
+                if name.startswith("scroll"):       # 樹往後退＝人往前走，循環不斷
+                    o.location.x = WALK * t
+                if name.startswith("sway"):         # 爐火搖曳
                     piv = Vector(o["pivot"])
-                    amp = 2.2 if name.startswith("swayveil") else 1.1
-                    a = math.radians(amp) * math.sin(t * 0.9 + piv.x)
+                    amp = 7
+                    a = math.radians(amp) * math.sin(t * 6 + piv.x * 9)
                     o.matrix_world = (Matrix.Translation(piv) @ Matrix.Rotation(a, 4, "Y") @ Matrix.Translation(-piv))
             shake = (0.0, 0.0)
-            place_camera(n, u, t, L, shake)
+            place_camera(path3d, u, t, shake)
             if n == 7:
                 sc.camera.location.z += 0.06 * abs(math.sin(t * 5.2))
             sc.render.filepath = path
