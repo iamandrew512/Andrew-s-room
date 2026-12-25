@@ -13,7 +13,7 @@ import scene3d as s3
 sb, TOP, FLOOR = s3.sb, s3.TOP, s3.FLOOR
 FPS = 12
 LEN = {1: 3.5, 2: 5.5, 3: 5.5, 4: 9.0, 5: 7.5, 7: 5.5, 8: 12.0, 9: 7.5}
-OUT = os.path.join(sb.ROOT, "build", "film")
+OUT = os.path.join(sb.ROOT, "build", os.environ.get("FILM", "film"))
 
 
 def sm(t, a, b):
@@ -87,6 +87,22 @@ def camera(cam, t):
     an.place_camera(path, (lo + hi) / 2, t, (0, 0))
 
 
+def spot(rig, bone="head"):
+    """骨頭中點的世界座標。"""
+    bpy.context.view_layer.update()
+    b = rig.pose.bones[bone]
+    return rig.matrix_world @ ((b.head + b.tail) / 2)
+
+
+def at_pose(st, rig, i):
+    """把角色擺回第 i 個關鍵姿勢。"""
+    _, M, B = st.keys[rig.name][1][i]
+    rig.matrix_world = M
+    for n, b in B.items():
+        rig.pose.bones[n].matrix_basis = b
+    bpy.context.view_layer.update()
+
+
 def grips(st, rig, plan, coin_from=None):
     """plan：[(秒, 手勢)]；硬幣跟著手，握緊之後消失。"""
     parts = []
@@ -158,7 +174,10 @@ def shot1(st):
     s3.candle(-.2, -2.2); s3.mug(1.0, -1.8); s3.mug(-1.9, -1.9, turn=190)
     st.look(0, (4.9, -11.2, 5.9), (2.0, -4.6, 6.5), 38, -2, on=(2.3, -5.6, 6))
     st.look(1.6, (3.4, -10.6, 5.3), (.7, -1.6, 6.5), 37, -1, on=(1.0, -3.0, 6))
-    st.look(3.5, (.4, -8.6, 5.0), (-.35, -.4, 6.4), 36, 1, on=(-.6, 0, 6))
+    st.look(2.6, (.5, -9.0, 5.05), (-.25, -.8, 6.2), 36, 1, on=(-.6, 0, 6))
+    f = Vector((-.2, -2.2, TOP + .98))                  # 鑽進燭火
+    st.look(3.42, f + Vector((.04, -.50, 0)), f, 44, 0)
+    st.light = lambda t: Vector((.4, -8.6, 5))
 
 
 def shot2(st):
@@ -171,7 +190,7 @@ def shot2(st):
         s3.xiao_cai(x, 2.5, -1.2, turn=24, lift=lift, scale=.84)
         raise_wrist(x)
         faces.mouth(x, 0)
-    st.pose(x, 0, lambda: hand(.25))
+    st.pose(x, 0, lambda: hand(.62))
     st.pose(x, .9, lambda: hand(.62))
     h = x.matrix_world @ x.pose.bones["hand.L"].tail
     st.hold(x, 3.4)
@@ -181,6 +200,7 @@ def shot2(st):
         x.pose.bones[n].matrix_basis = b
     bpy.context.view_layer.update()
     grips(st, x, [(0, "pinch"), (1.9, "pinch"), (2.12, "fist"), (2.45, "fist"), (2.7, "open")], (1.88, 2.1))
+    coin0 = coin_at(x)
     st.talk(x, (1.3, 2.2), loud=1)
     F = s3.folk
     a, b = h.x - 1.75, h.x - .75
@@ -191,11 +211,17 @@ def shot2(st):
     st.talk(cap, (0, 2.8)); st.talk(lady, (.6, 1.6), (2.2, 3.0))
     s3.candle(-2.5, -.6)
     c, up = h + Vector((-.15, 0, .42)), Vector((0, 0, .1))
-    st.look(0, h + Vector((-1.9, -7.4, .3)), c, 46, -2, on=h)
-    st.look(1.1, h + Vector((-.7, -4.5, -.25)), c, 50, 0, on=h)
+    coin = coin0
+    st.look(0, coin + Vector((-.02, -.42, 0)), coin, 50, 0)
+    st.look(.25, coin + Vector((-.05, -.75, -.02)), coin, 50, -1)
+    st.look(1.2, h + Vector((-.9, -5.4, -.25)), c, 50, 0, on=h)
     st.look(2.9, h + Vector((-.2, -4.2, -.2)), c - Vector((.05, 0, 0)), 50, 0, on=h)
     st.look(4.0, h + Vector((.55, -4.3, .0)), c - Vector((.45, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
-    st.look(5.5, h + Vector((.9, -4.5, .1)), c - Vector((.6, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
+    st.look(4.8, h + Vector((.6, -4.2, .0)), c - Vector((.6, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
+    at_pose(st, cap, -1)
+    k = spot(cap)
+    st.look(5.45, k + Vector((.02, -.30, -.05)), k, 50, 0)
+    st.light = lambda t: Vector((h.x, -6, 6))
 
 
 def shot3(st):
@@ -212,9 +238,20 @@ def shot3(st):
     sway(st, cloak, 5.5, lambda: F(cloak, -1.5, -4.7, True, .84, hand=(1.1, .8), turn=150), lambda: F(cloak, -1.5, -4.7, True, .84, lean=8, hand=(1.2, 1.3), turn=150), 1.0)
     st.talk(cap, (.1, 1.4), (2.2, 3.4)); st.talk(cloak, (1.5, 2.4), (3.4, 5.4))
     s3.candle(-2.0, -2.9); s3.mug(1.5, -.2)
-    st.look(0, (4.3, 4.4, 5.9), (2.2, -.4, 6.5), 40, 1, on=(3.0, .6, 6))
+    at_pose(st, x, 0)
+    k = spot(x)
+    st.look(0, k + Vector((.08, .22, 0)), k + Vector((-.25, -.8, 0)), 40, 0)
+    st.look(.9, (4.2, 4.2, 5.9), (2.2, -.4, 6.5), 40, 1, on=(3.0, .6, 6))
     st.look(2.4, (4.9, 6.4, 6.3), (1.3, -.9, 6.8), 39, 0, on=(3.0, .6, 6))
-    st.look(5.5, (5.2, 8.6, 8.4), (.5, -1.4, 6.6), 33, -1, on=(3.0, .6, 6))
+    st.look(4.4, (5.2, 8.4, 8.2), (.5, -1.4, 6.6), 33, -1, on=(3.0, .6, 6))
+    w = wall(238, 12.75, 7.45)
+    st.look(5.45, wall(238, 11.3, 7.45), w, 36, 0)
+    st.light = lambda t: Vector((5.2, 8.6, 6))
+
+
+def wall(deg, r, z):
+    a = math.radians(deg)
+    return Vector((s3.CENTER.x + r * math.cos(a), s3.CENTER.y + r * math.sin(a), z))
 
 
 def shot4(st):
@@ -233,11 +270,13 @@ def shot4(st):
     st.pose(youth, 6.0, lambda: F(youth, 3.0, -.6, False, .79, lean=7, turn=8))
     st.talk(cap, (0, 2.4)); st.talk(lady, (.8, 3.3)); st.talk(youth, (2.0, 4.0)); st.talk(m, (5.5, 5.9), (6.2, 8.5))
     s3.mug(-1.6, -3.2, turn=30); s3.mug(-.3, -2.6, turn=30, kind="goblet"); s3.candle(-2.9, -3.0)
-    st.look(0, (-5.0, -7.2, 4.5), (-2.6, -.4, 6.3), 36, 1, on=(-2.6, -.6, 6))
+    st.look(0, wall(112, 11.0, 7.75), wall(112, 12.75, 7.75), 36, 0)      # 從窗戶退出來，飛過整桌
+    st.look(1.5, (-5.0, -7.2, 4.7), (-2.6, -.4, 6.3), 36, 1, on=(-2.6, -.6, 6))
+    st.light = lambda t: Vector((-5, -7.2, 5)).lerp(Vector((0, -8, 5)), sm(t, 1.5, 6))
     st.look(3.6, (-2.2, -8.6, 4.4), (-.7, 0, 6.8), 38, 1, on=(.4, 0, 6.5))
     st.look(6.0, (-1.0, -7.8, 4.5), (-.25, 0, 6.85), 40, 1, on=(.4, 0, 6.5))
     st.look(8.3, (-.1, -5.3, 5.2), (.25, 0, 6.5), 40, 0, on=(.4, 0, 6.5))
-    st.look(9.0, (.42, -1.05, 5.75), (.5, .2, 5.7), 40, 0)
+    st.look(8.95, (.48, -.36, 5.25), (.5, .4, 5.25), 40, 0)
 
 
 def shot5(st):
@@ -252,7 +291,7 @@ def shot5(st):
         raise_wrist(m)
     st.pose(m, 0, da)
     h = m.matrix_world @ m.pose.bones["hand.L"].tail
-    grips(st, m, [(0, "pinch"), (4.1, "pinch"), (5.0, "fist"), (5.7, "fist"), (6.7, "open")], (4.1, 4.95))
+    grips(st, m, [(0, "pinch"), (4.0, "pinch"), (4.8, "fist"), (5.3, "fist"), (6.2, "open")], (4.0, 4.75))
     for r, fn in ((cap, lambda k: F(cap, -3.35 + .3 * k, -1.3, True, lean=13 * k, hand=(1.2, .5), turn=10)),
                   (lady, lambda k: F(lady, -2.1 + .2 * k, .75, True, .78, lean=11 * k, hand=(1.1, .55), turn=30)),
                   (youth, lambda k: F(youth, 3.2 - .3 * k, -1.0, False, .79, lean=12 * k, hand=(1.2, .55), turn=8)),
@@ -267,7 +306,11 @@ def shot5(st):
     st.look(1.8, P(104, 8.0, 6.3), (0, -.9, 6.1), 32, -2, on)
     st.look(2.7, P(50, 7.8, 5.7), (0, -.6, 6.2), 34, 0, on)
     st.look(4.0, h + Vector((.1, -4.5, -.2)), h + Vector((.1, 0, .40)), 46, 0, h)
-    st.look(7.5, h + Vector((-.25, -4.0, -.25)), h + Vector((.08, 0, .38)), 50, 0, h)
+    st.look(6.7, h + Vector((-.25, -4.0, -.25)), h + Vector((.08, 0, .38)), 50, 0, h)
+    at_pose(st, lady, -1)
+    k = spot(lady)
+    st.light = lambda t: bpy.context.scene.camera.location.lerp(Vector((.8, -9, 5)), sm(t, 4.2, 6.2))
+    st.look(7.42, k + Vector((.55, -1.35, -.1)), k + Vector((0, 0, .05)), 46, 0)
 
 
 def shot7(st):
@@ -275,7 +318,7 @@ def shot7(st):
     cap, lady, youth = s3.cast(m, "cap", "lady", "youth")
     s3.arena()
     F = s3.folk
-    st.pose(m, 0, lambda: s3.uncle_da(m, .15, .25, offer=1.0, turn=24))
+    st.pose(m, 0, lambda: (s3.uncle_da(m, .15, .25, offer=1.0, turn=24), raise_wrist(m)))
     grips(st, m, [(0, "open")])
     calm = {cap: lambda: F(cap, -3.05, -1.3, True, lean=13, hand=(1.2, .5), turn=10), lady: lambda: F(lady, -1.9, .75, True, .78, lean=11, hand=(1.1, .55), turn=30),
             youth: lambda: F(youth, 2.2, 1.2, False, .79, lean=12, hand=(1.2, .55), turn=16)}
@@ -290,12 +333,28 @@ def shot7(st):
     st.pose(x, 3.0, lambda: s3.xiao_cai(x, 3.75, -1.9, turn=-14, scale=.78, lift=.28)); st.hold(x, 5.5)
     st.talk(x, (3.4, 5.1), loud=.8)
     s3.candle(1.4, -1.2); s3.mug(-1.6, -2.0, TOP + .2, tilt=-88, turn=170); s3.mug(2.2, -2.7, turn=20)
-    st.look(0, (-.9, -4.6, 5.9), (-.9, 0, 6.6), 48, 0, on=(-1, 0, 6))
-    st.look(.55, (-.3, -12.4, 5.2), (0, 0, 7.0), 36, 2, on=(0, 0, 6))
+    at_pose(st, lady, 0)
+    k = spot(lady)
+    st.look(0, k + Vector((.55, -1.35, -.1)), k + Vector((0, 0, .05)), 46, 0)
+    st.look(.35, k + Vector((.58, -1.5, -.1)), k + Vector((0, 0, .05)), 46, 0)
+    st.look(1.0, (-.3, -12.4, 5.2), (0, 0, 7.0), 36, 2, on=(0, 0, 6))
     st.look(2.1, (.2, -12.0, 5.1), (.35, 0, 6.9), 36, 1, on=(0, 0, 6))
     st.look(3.3, (1.6, -8.4, 5.3), (3.2, -1.6, 6.3), 42, 0, on=(3.7, -1.9, 6))
     st.look(4.9, (1.9, -7.4, 5.4), (3.2, -1.6, 6.35), 43, 0, on=(3.7, -1.9, 6))
-    st.look(5.5, (4.6, -.9, 8.3), (5.4, 2.6, 9.0), 46, 0)
+    L = lampc(Vector((5.4, 2.6, 9.3)))                  # 鑽進吊燈
+    st.look(5.45, L + Vector((-.1, -.62, 0)), L, 46, 0)
+    st.light = lambda t: Vector((.8, -9, 5))
+
+
+def lampc(near):
+    """離某點最近的燈罩中心（發光的那塊）。"""
+    best = None
+    for o in bpy.data.objects:
+        if o.type == "MESH" and o.name.split(".")[0] == "lamp":
+            c = sum((o.matrix_world @ Vector(q) for q in o.bound_box), Vector()) / 8
+            if best is None or (c - near).length < (best - near).length:
+                best = c
+    return best
 
 
 STEP = 1.15
@@ -358,10 +417,13 @@ def shot8(st):
     st.extra.append(st.go)
     st.talk(x, (1.7, 3.8), (6.9, 8.0)); st.talk(m, (4.3, 6.4), (8.5, 11.6))
     st.follow = True
-    st.look(0, (-3.6, -15.5, 3.0), (.2, 0, 6.2), 40, 1, on=(.7, 0, 5))
+    L = lampc(Vector((-2.5, 0, 4)))
+    st.look(0, L + Vector((-.1, -.60, 0)), L, 46, 0)
+    st.look(1.5, (-3.4, -14.5, 3.0), (.2, 0, 6.2), 40, 1, on=(.7, 0, 5))
     st.look(4.0, (-1.4, -12.5, 3.3), (.5, 0, 5.9), 40, 0, on=(.7, 0, 5))
     st.look(7.2, (-7.2, -8.0, 3.2), (.6, 0, 5.8), 38, -1, on=(.7, 0, 5))
-    st.look(12.0, (-8.2, -6.6, 3.6), (.8, 0, 5.8), 40, 0, on=(.7, 0, 5))
+    st.look(11.0, (-8.0, -6.8, 3.6), (.8, 0, 5.8), 40, 0, on=(.7, 0, 5))
+    st.look(11.95, L + Vector((-.45, -.42, 0)), L, 46, 0)
 
 
 def shot9(st):
@@ -382,7 +444,9 @@ def shot9(st):
         bpy.context.view_layer.update()
     st.extra.append(lean)
     st.talk(m, (.4, 2.5), (3.1, 6.2), loud=.6)
-    st.look(0, (1.4, -10.5, 2.4), (.6, 0, 5.5), 40, 0, on=(.7, 0, 5))
+    st.look(0, (1.4, -10.5, 2.4), (.6, 0, 5.5), 190, 0, on=(.7, 0, 5))
+    st.look(1.2, (1.4, -10.8, 2.4), (.6, 0, 5.5), 52, 0, on=(.7, 0, 5))
+    st.look(2.0, (1.5, -11.6, 2.5), (.58, 0, 5.7), 40, 0, on=(.7, 0, 5))
     st.look(7.5, (2.6, -19.0, 4.2), (.2, 0, 8.3), 38, 0, on=(.7, 0, 5))
 
 
@@ -394,17 +458,22 @@ def main():
     globals()[f"shot{n}"](st)
     sc = bpy.context.scene
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 1080, 1920, res
-    sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.denoiser = 10, True, "OPENIMAGEDENOISE"
+    sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.denoiser = 8, True, "OPENIMAGEDENOISE"
     sc.render.use_persistent_data = True
     d = os.path.join(OUT, str(n))
     os.makedirs(d, exist_ok=True)
-    for f in range(a, min(b, int(LEN[n] * FPS)), step):
+    only = os.environ.get("ONLY")
+    for f in ([int(q) for q in only.split(",")] if only else range(a, min(b, int(LEN[n] * FPS)), step)):
+        sc.render.filepath = os.path.join(d, f"{f:04d}.png")
+        if os.path.exists(sc.render.filepath):
+            continue
         t = f / FPS
         st.apply(t)
         camera(st.cam, t)
         if getattr(st, "follow", False):
             sc.camera.location.x += st.dx
-        sc.render.filepath = os.path.join(d, f"{f:04d}.png")
+        if getattr(st, "light", None):
+            s3.follow(st.light(t))
         bpy.ops.render.render(write_still=True)
 
 

@@ -15,8 +15,9 @@ W, H, FPS = 540, 960, 12
 LEN = {1: 3.5, 2: 5.5, 3: 5.5, 4: 9.0, 5: 7.5, 7: 5.5, 8: 12.0, 9: 7.5}
 ORDER = [1, 2, 3, 4, 5, 7, 8, 9]
 # 進入該鏡的轉場：(種類, 秒)
-TRANS = {1: ("fade", .5), 2: ("cut", 0), 3: ("sweep", .7), 4: ("ink", 1.0), 5: ("mix", .4), 7: ("flash", .4), 8: ("flash", .8), 9: ("mix", .9)}
-NAMES = {"cut": "硬切", "sweep": "人影掃過", "ink": "墨色暈開", "mix": "穿過披風的黑", "flash": "光一閃", "fade": ""}
+TRANS = {1: ("fade", .5), 2: ("light", .34), 3: ("mix", .17), 4: ("night", .5), 5: ("mix", .25), 7: ("cut", 0), 8: ("light", .34), 9: ("light", .42)}
+RUSH = {1: .8, 2: .5, 3: .9, 4: .5, 5: .6, 7: .45, 8: .8}      # 每鏡結尾衝進去的秒數（加放射狀模糊）
+OUTR = {2: .5, 3: .5, 4: 1.0, 5: .5, 7: 0, 8: .7, 9: 0}       # 開頭退出來的秒數
 CAPS = {1: [(.3, 3.4, "酒館裡，一桌朋友聊得正開心。")],
         2: [(.1, 1.2, "小菜突然插一句："), (1.3, 2.3, "「欸，你看！」"), (2.8, 5.4, "大家才剛轉頭，\n硬幣就不見了。")],
         3: [(.2, 1.6, "「喔，還不錯啊。」"), (1.8, 3.0, "大家繼續聊。"), (3.2, 5.4, "「我明明沒有失誤啊……」")],
@@ -38,29 +39,31 @@ def raw(n, f):
     return Image.open(f"{ROOT}/build/film/{n}/{f:04d}.png").convert("L").resize((W, H), Image.LANCZOS)
 
 
+def rush(im, n, f):
+    """鏡頭衝進／退出物件時的放射狀動態模糊。"""
+    t = f / FPS
+    e = max(0, 1 - (LEN[n] - t) / RUSH[n]) if RUSH.get(n) else 0
+    s = max(0, 1 - t / OUTR[n]) if OUTR.get(n) else 0
+    k = .10 * max(e, s) ** .8
+    if k < .008:
+        return im
+    acc = np.zeros((H, W), np.float32)
+    for i in range(9):
+        z = 1 + k * i / 8
+        w, h = W / z, H / z
+        acc += np.asarray(im.resize((W, H), Image.BILINEAR, box=((W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2)), np.float32)
+    return Image.fromarray((acc / 9).astype(np.uint8))
+
+
 def blend(kind, a, b, u):
     A, B = np.asarray(a, np.float32) / 255, np.asarray(b, np.float32) / 255
     y, x = np.mgrid[0:H, 0:W].astype(np.float32)
     if kind == "mix":
         out = A * (1 - u) + B * u
-    elif kind == "flash":                                   # 亮到全白，再浮出下一鏡
-        k = 1 - abs(2 * u - 1)
-        out = (A if u < .5 else B) * (1 - k) + k * .97
-    elif kind == "sweep":                                   # 一個人影從右掃到左
-        w = W * 1.15
-        left = W - u * (W + w)
-        edge = left + 34 * np.sin(y / 120) + 18 * np.sin(y / 37)
-        body = np.clip((x - edge) / 40, 0, 1) * np.clip((edge + w - x) / 40, 0, 1)
-        out = np.where(x > edge + w / 2, B, A) * (1 - body) + .015 * body
-    else:                                                   # 墨：先暈成一片黑，再從中間化開
-        n = craft.grain_field(W, H, 90, 90, 3) * .16 + craft.grain_field(W, H, 28, 28, 4) * .06
-        r = np.hypot((x / W - .5) * .7, y / H - .5) + n
-        if u < .5:
-            m = np.clip((r - (.85 - 2.2 * u)) / .10, 0, 1)
-            out = A * (1 - m) + .015 * m
-        else:
-            m = np.clip((r - (2.2 * (u - .5) - .15)) / .10, 0, 1)
-            out = B * (1 - m) + .015 * m
+    elif kind == "light":                                   # 兩團光疊在一起，中間最亮
+        out = A * (1 - u) + B * u + .35 * (1 - abs(2 * u - 1))
+    elif kind == "night":                                   # 窗外天色一暗，過了幾天
+        out = (A * (1 - u) + B * u) * (1 - .75 * (1 - abs(2 * u - 1)))
     return Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8))
 
 
@@ -87,11 +90,11 @@ def timeline():
 
 def frame(job):
     i, (n, f, kind, prev, u) = job
-    im = raw(n, f)
+    im = rush(raw(n, f), n, f)
     if kind == "fade":
         im = im.point(lambda v: int(v * u))
     elif kind:
-        im = blend(kind, raw(prev, 9999), im, u)
+        im = blend(kind, rush(raw(prev, 9999), prev, int(LEN[prev] * FPS) - 1), im, u)
     t = f / FPS
     if n == 9 and t > 6.7:
         im = im.point(lambda v: int(v * max(.0, 1 - (t - 6.7) / .75)))
@@ -123,26 +126,26 @@ def sheet():
     """九宮格（每鏡三格看得出運鏡）和轉場圖。"""
     big = Image.new("RGB", (3 * 660 + 40, 3 * 480 + 90), (20, 15, 10))
     big = write(big, "第 1 集 九鏡（每鏡：開始 → 中間 → 結束）", 36, 42)
-    for k, (no, n, ts) in enumerate([(1, 1, (.4, 1.6, 3.3)), (2, 2, (1.4, 2.8, 4.9)), (3, 3, (.3, 2.6, 5.3)), (4, 4, (.6, 4.2, 7.6)), (5, 5, (.9, 1.8, 2.9)),
-                                     (6, 5, (4.0, 5.4, 7.2)), (7, 7, (.05, 1.4, 4.4)), (8, 8, (.4, 5.0, 11.0)), (9, 9, (.3, 4.0, 6.6))]):
+    for k, (no, n, ts) in enumerate([(1, 1, (.4, 1.6, 2.6)), (2, 2, (1.3, 2.7, 4.6)), (3, 3, (.9, 2.6, 4.4)), (4, 4, (1.8, 4.2, 8.2)), (5, 5, (.9, 1.8, 2.9)),
+                                     (6, 5, (3.9, 5.1, 6.5)), (7, 7, (.1, 1.5, 4.4)), (8, 8, (1.6, 5.0, 10.6)), (9, 9, (.6, 3.0, 6.6))]):
         x, y = 30 + (k % 3) * 660, 90 + (k // 3) * 480
         for j, t in enumerate(ts):
             big.paste(craft.finish(raw(n, int(t * FPS)), 1.0, (W, H)).resize((210, 373), Image.LANCZOS), (x + j * 214, y))
         lab = write(Image.new("RGB", (640, 60), (20, 15, 10)), ["1 從肩後滑過去", "2 快推，焦點慢一步", "3 後退升高", "4 桌面橫移，推近", "5 環繞", "6 環繞停在手上", "7 猛拉開，轉推小菜", "8 跟著走，繞到前方", "9 升高拉遠"][k], 28, 30)
         big.paste(lab, (x, y + 385))
     big.save(f"{ROOT}/renders/ep1_nine.jpg", quality=92)
-    rows = [n for n in ORDER if n != 1 and n != 2]
-    tr = Image.new("RGB", (5 * 220 + 40, len(rows) * 445 + 80), (20, 15, 10))
-    tr = write(tr, "轉場", 36, 40)
-    lab = {3: "鏡 2 → 3：人影掃過", 4: "鏡 3 → 4：墨色暈開", 5: "鏡 4 → 5：穿過達叔身後，直接接環繞", 7: "鏡 6 → 7：光一閃", 8: "鏡 7 → 8：鑽進燈光裡", 9: "鏡 8 → 9：慢慢疊過去"}
+    rows = ORDER[1:]
+    lab = {2: "鏡 1 → 2：鑽進燭火，出來變成發光的硬幣", 3: "鏡 2 → 3：衝進朋友的黑影，從小菜腦後退出來", 4: "鏡 3 → 4：飛過整桌鑽進花窗，出來已是幾天後的晚上",
+           5: "鏡 4 → 5：貼近達叔，直接繞到他背後", 7: "鏡 6 → 7：穿過打開的手，衝到觀眾臉前，再猛拉開", 8: "鏡 7 → 8：鑽進吊燈，出來是達叔手上的提燈", 9: "鏡 8 → 9：鑽進提燈，光變成月亮"}
+    tr = Image.new("RGB", (6 * 190 + 40, len(rows) * 395 + 80), (20, 15, 10))
+    tr = write(tr, "七個轉場：鏡頭鑽進一個東西，從下一鏡的東西出來", 34, 40)
     for r, n in enumerate(rows):
         prev = ORDER[ORDER.index(n) - 1]
-        k = int(TRANS[n][1] * FPS)
-        ims = [raw(prev, int(LEN[prev] * FPS) - 7)] + [blend(TRANS[n][0], raw(prev, 9999), raw(n, int(u * k)), u) for u in (.28, .5, .72)] + [raw(n, k + 5)]
-        y = 80 + r * 445
-        for j, im in enumerate(ims):
-            tr.paste(craft.finish(im, 1.0, (W, H)).resize((212, 377), Image.LANCZOS), (20 + j * 220, y))
-        tr.paste(write(Image.new("RGB", (1100, 52), (20, 15, 10)), lab[n], 28, 26), (20, y + 382))
+        E = int(LEN[prev] * FPS)
+        y = 80 + r * 395
+        for j, (q, f) in enumerate([(prev, E - 10), (prev, E - 5), (prev, E - 1), (n, 1), (n, 6), (n, 14)]):
+            tr.paste(craft.finish(rush(raw(q, f), q, f), 1.0, (W, H)).resize((184, 327), Image.LANCZOS), (20 + j * 190, y))
+        tr.paste(write(Image.new("RGB", (1140, 52), (20, 15, 10)), lab[n], 27, 26), (20, y + 330))
     tr.save(f"{ROOT}/renders/ep1_transitions.jpg", quality=92)
 
 
