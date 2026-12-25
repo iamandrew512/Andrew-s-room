@@ -106,10 +106,10 @@ def frame(job):
         yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
         r = np.hypot((xx - W / 2) / W, (yy - H / 2) / W)
         spot = np.clip((.62 - r) / .30, 0, 1)
-        im = Image.fromarray((np.asarray(im, np.float32) * min(max((t - .5) / .35, 0), 1) * (1 - d * (1 - spot))).astype(np.uint8))
+        im = Image.fromarray((np.asarray(im, np.float32) * min(max((t - .62) / .35, 0), 1) * (1 - d * (1 - spot))).astype(np.uint8))
     im = craft.finish(im, i / FPS, (W, H))
-    if n == 10 and t < 1.15:
-        im = write(im, "「欸，你看！」", 76, 480 if t < .5 else 760)
+    if n == 10 and t < .58:                                 # 字只在黑畫面，硬幣出現前就消失
+        im = write(im, "「欸，你看！」", 76, 480)
     for a, b, text in CAPS[n]:
         if a <= t < b:
             im = write(im, text, 34, 770)

@@ -612,11 +612,18 @@ def main():
             st.apply(f / FPS)
             camera(st.cam, f / FPS)
             path.append(sc.camera.location + Vector((st.dx, 0, 0)))
-        for o in list(bpy.data.objects):
-            if o.name.startswith("scroll_tree"):
-                vs = [o.matrix_world @ v.co for v in o.data.vertices[::7]]
-                if any((v - q).length < 1.3 for q in path[::3] for v in vs):
-                    print("remove", o.name, flush=True)
+        trees = []                                      # 依建立順序，主幹（貼地）開始一棵新的樹
+        for o in sorted((o for o in bpy.data.objects if o.name.startswith("scroll_tree")), key=lambda o: o.name):
+            vs = [o.matrix_world @ v.co for v in o.data.vertices]
+            pts = [a.lerp(b, k / 6) for a, b in zip(vs, vs[5:]) for k in range(6)]
+            if not trees or min(v.z for v in vs) < 1:
+                trees.append([[], []])
+            trees[-1][0].append(o)
+            trees[-1][1].extend(pts[::3])
+        for objs, pts in trees:
+            if any((v - q).length < 1.2 for q in path[::4] for v in pts):
+                print("remove tree", len(objs), flush=True)
+                for o in objs:
                     bpy.data.objects.remove(o)
     d = os.path.join(OUT, str(n))
     os.makedirs(d, exist_ok=True)
