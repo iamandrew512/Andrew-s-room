@@ -75,3 +75,4 @@
 - 待修：亮畫面上的字幕看不清楚（鏡 3→4、8→9）。
 - 開場字幕「欸，你看！」只在黑畫面出現，硬幣出現前消失。
 - 六種備選轉場：`renders/ep1_transition_options.mp4`（`scripts/transitions_demo.py`）：A 硬幣翻面、B 走馬燈、C 手蓋住、D 披風、E 燭火燒穿、F 吹熄蠟燭。等使用者挑。
+- 使用者說六種特效**不是**他要的；他要看的是片中每一幕各自的轉場。已剪出八個接點：`renders/ep1_joins.mp4`（`scripts/joins.py`），等他逐個給意見。
