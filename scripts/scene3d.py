@@ -296,7 +296,7 @@ def room(glow=(.3, 6.3), window=None, lamp=None, hearth=False, drapes=(-1, 1)):
 CENTER = Vector((0, -2.1, 0))
 
 
-def wall_features(r, far):
+def wall_features(r, far, windows=((112, 1.0), (238, .8))):
     """牆上每個方向都有不同的東西，鏡頭繞到哪都認得出位置；中間留白。角度 90=正面鏡頭看到的那面牆。"""
     glow = sb.emis("pane_glow", (1.0, .86, .55), .5)
     arc = lambda cx, cz, a, b, n=24, t0=0, t1=math.pi: [(cx + a * math.cos(t), cz + b * math.sin(t)) for t in (t0 + (t1 - t0) * i / n for i in range(n + 1))]
@@ -310,7 +310,7 @@ def wall_features(r, far):
         return line, fill
 
     # 花窗：一大一小
-    for deg, k in ((112, 1.0), (238, .8)):
+    for deg, k in windows:
         line, _ = side(deg)
         b = 5.6
         for q in (1.5 * k, 1.25 * k):
@@ -406,7 +406,7 @@ def grove():
         el.color = (.105 + .125 * k, .073 + .09 * k, .034 + .043 * k, 1)
 
 
-def arena(power=1.0):
+def arena(power=1.0, windows=((112, 1.0), (238, .8)), lamps=((-5.2, 3.4, 8.8), (5.4, 2.6, 9.3), (6.0, -7.0, 8.7), (-5.6, -6.8, 9.2))):
     """可以環繞拍攝的酒館：牆是一整圈，背光永遠在鏡頭對面。"""
     clear()
     LIGHTS[:] = [((0, 8.0, 6.3), 1.15 * power, 2.9), ((0, 9.0, 8.6), .26 * power, 4.6)]
@@ -421,8 +421,8 @@ def arena(power=1.0):
     sb.mesh("wainscot", low, [((i + 1) % n, i, n + i, n + (i + 1) % n) for i in range(n)], dark)
     sb.mesh("floor", low[:n], [tuple(range(n))], dark).location.z = 8 + FLOOR
     far = craft.sheer(.55, "tracery")
-    wall_features(r, far)
-    for x, y, z in ((-5.2, 3.4, 8.8), (5.4, 2.6, 9.3), (6.0, -7.0, 8.7), (-5.6, -6.8, 9.2)):
+    wall_features(r, far, windows)
+    for x, y, z in lamps:
         hanging(x, y, z, 14)
     table(0)
     motes(105)

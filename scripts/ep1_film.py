@@ -12,7 +12,7 @@ import scene3d as s3
 
 sb, TOP, FLOOR = s3.sb, s3.TOP, s3.FLOOR
 FPS = 24 if len(sys.argv) > 1 and sys.argv[1] == "10" else 12              # 開場硬幣要順，用 24 格；其餘一拍二
-LEN = {10: 12.7, 11: 21.8, 12: 19.5, 1: 3.5, 2: 5.5, 3: 5.5, 4: 9.0, 5: 7.5, 7: 5.5, 8: 12.0, 9: 7.5}
+LEN = {10: 12.7, 11: 22.3, 12: 19.5, 1: 3.5, 2: 5.5, 3: 5.5, 4: 9.0, 5: 7.5, 7: 5.5, 8: 12.0, 9: 7.5}
 OUT = os.path.join(sb.ROOT, "build", os.environ.get("FILM", "film"))
 
 
@@ -239,6 +239,37 @@ def palm_of(rig):
     return root.lerp(base, .95), n, ax
 
 
+def behind(cam, who):
+    """背光要放在哪，才會剛好在某人正後方的牆上（給 st.light 用）。"""
+    c, d = Vector(cam) - s3.CENTER, Vector(who) - Vector(cam)
+    c.z = d.z = 0
+    d.normalize()
+    b = c.dot(d)
+    w = c + d * (-b + math.sqrt(b * b - c.dot(c) + 10.4 ** 2))
+    return s3.CENTER - w
+
+
+def palm_up(rig, pose, lift=-40):
+    """手掌朝上攤開。回傳「擺好姿勢」的函式；兩個人變同一招，用同一種手勢。"""
+    pb = rig.pose.bones["hand.L"]
+    clean = pb.matrix_basis.copy()
+
+    def go(r):
+        pose()
+        pb.matrix_basis = clean
+        bpy.context.view_layer.update()
+        a, b = sb.screen(rig, "hand.L")
+        sb.aim(rig, "hand.L", a - 300, b + lift, 0)
+        pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(math.radians(r), 4, "Y")
+        bpy.context.view_layer.update()
+
+    def score(r):
+        go(r)
+        return palm_of(rig)[1].dot(Vector((0, -.60, .80)))
+    best = max(range(-180, 180, 10), key=score)
+    return lambda: go(best)
+
+
 def shot10(st):
     """開場：硬幣貼著鏡頭翻轉落下，掉在小菜掌心彈一下、躺平；握起、打開、不見；朋友慢半拍才轉頭。"""
     m, x = sb.load()
@@ -354,7 +385,10 @@ def shot10(st):
     cup(cap, True, (3.85, 4.5), "tankard")
     st.talk(cap, (5.75, 6.9)); st.talk(lady, (.3, 1.8), (2.4, 4.9))
     st.extra.append(lambda t: faces.mouth(cap, .75 * sm(t, 4.95, 5.12) * (1 - sm(t, 5.4, 5.6))) if 4.9 < t < 5.7 else None)
-    s3.candle(-2.5, -.6)
+    old = set(bpy.data.objects)
+    s3.candle(1.80, -2.3)                                               # 在小菜面前；開場和朋友的畫面裡拍不到
+    cand = list(set(bpy.data.objects) - old)
+    st.extra.append(lambda t: [setattr(o, "hide_render", t < 3.9) for o in cand] and None)      # 硬幣特寫時別搶戲；鏡頭離開後才放上桌
     c = h + Vector((-.15, 0, .42))
     for t, dist, up in ((0, .46, 0), (.6, .50, 0), (1.2, .80, .05), (1.8, 1.35, .15), (LAND, 2.2, .45)):
         q = coin(min(t, LAND - .001))[0]                             # 跟著硬幣往下，同時往後退：大變小
@@ -362,20 +396,26 @@ def shot10(st):
     st.look(3.35, h + Vector((-.25, -3.5, .1)), c - Vector((.03, 0, .12)), 50, 0, on=h)
     st.look(4.35, h + Vector((.15, -5.3, .1)), c - Vector((.74, 0, .10)), 50, 1, on=(a, 1.1, 6.5))
     st.look(6.9, h + Vector((.10, -4.9, .1)), c - Vector((.80, 0, .10)), 50, 1, on=(a, 1.1, 6.5))
-    # 不切：從朋友繞到小菜身後，朋友在遠處繼續聊
-    D3 = lambda d: (lambda: s3.xiao_cai(x, 2.5, -1.2, turn=24, droop=d, scale=.84, lift=.10 * (1 - d)))
-    st.hold(x, 7.0); st.pose(x, 8.6, D3(.05)); st.hold(x, 9.0); st.pose(x, 10.3, D3(.55)); st.hold(x, 12.7)
+    # 不切：鏡頭從朋友橫移到旁邊的小菜（側臉襯著亮牆），他低頭看著面前的蠟燭
+    D3 = lambda d: (lambda: s3.xiao_cai(x, 2.5, -1.2, turn=10, droop=d, scale=.84, lift=.05 * (1 - d)))
+    st.hold(x, 7.0); st.pose(x, 8.3, D3(.0)); st.hold(x, 9.3); st.pose(x, 10.4, D3(.5)); st.hold(x, 12.7)
     for k_ in range(6):
         st.pose(cap, 7.7 + k_ * .9, C(0, (5, -4)[k_ % 2], (.35, .0)[k_ % 2]))
         st.pose(lady, 7.6 + k_ * .95, L(0, (-4, 5)[k_ % 2], (.0, .3)[k_ % 2]))
     st.talk(cap, (5.75, 6.9), (8.2, 9.3), (10.6, 12.0)); st.talk(lady, (.3, 1.8), (2.4, 4.9), (7.2, 8.2), (9.3, 10.6))
-    st.look(7.9, (3.6, -7.0, 6.0), (1.4, -.4, 6.4), 46, 0, on=(1.9, -1.0, 6.3))
-    st.look(8.9, (5.3, -4.6, 6.2), (1.7, -.7, 6.5), 44, 0, on=(2.5, -1.2, 6.3))
-    st.look(11.3, (6.3, -5.6, 7.2), (1.0, -.5, 6.4), 40, 0, on=(2.5, -1.2, 6.3))
-    fl = Vector((-2.5, -.6, TOP + .98))
-    st.look(12.2, (.2, -2.9, 5.5), fl, 42, 0)
-    st.look(12.65, fl + Vector((.18, -.40, 0)), fl, 44, 0)
-    st.light = lambda t: Vector((h.x, -6, 6)).lerp(bpy.context.scene.camera.location, sm(t, 7.0, 8.4)) if t < 11.4 else Vector((6.3, -5.6, 6)).lerp(Vector((.5, -8, 6)), sm(t, 11.4, 12.4))
+    st.talk(x, (9.6, 11.4), loud=.6)
+    at_pose(st, x, -1)
+    k = spot(x)
+    st.look(7.4, (1.3, -7.0, 6.2), (.9, -.6, 6.2), 46, 0, on=(1.2, -.8, 6.3))
+    st.look(8.9, k + Vector((-.55, -6.3, -.3)), k + Vector((-.55, 0, -.55)), 44, 0, on=k)
+    st.look(11.5, k + Vector((-.65, -5.5, -.2)), k + Vector((-.60, 0, -.60)), 44, 0, on=k)
+    fl = Vector((1.80, -2.3, TOP + .98))
+    st.look(12.65, fl + Vector((.05, -.42, 0)), fl, 44, 0)
+
+    def light(t):
+        c = bpy.context.scene.camera.location
+        return Vector((h.x, -6, 6)).lerp(behind(c, k), sm(t, 7.2, 8.5)) if t < 11.5 else behind((k.x - .65, k.y - 5.5, 6), k)
+    st.light = light
     st.fstop = lambda t: .16 + .5 * sm(t, 1.6, 2.4) * (1 - sm(t, 3.4, 4.2))      # 落手時手指也要清楚
 
 
@@ -571,7 +611,7 @@ def night(st, x0, stop):
             o.location.x = dx
         bpy.context.view_layer.update()
         st.dx = dx
-    st.go = go
+    st.go, st.lamp = go, lamp
     return m, x
 
 
@@ -620,37 +660,56 @@ def shot9(st):
 
 
 def shot11(st):
-    """第二段一鏡到底：燭光 → 達叔開口 → 繞整桌一圈 → 握起、打開 → 拉開看全場 → 小菜 → 吊燈。"""
+    """第二段一鏡到底：燭光 → 達叔開口 → 繞到桌子另一側 → 攤開、握起、不見 → 拉開看全場 → 穿過小菜 → 身後的窗戶。"""
     m, x = sb.load()
     cap, lady, youth = s3.cast(m, "cap", "lady", "youth")
-    s3.arena(.92)
+    WIN = 58                                                            # 小菜身後的窗；窗外看得到月亮
+    s3.arena(.92, ((112, 1.0), (238, .8), (WIN, 1.0)), ((-5.2, 3.4, 8.8), (6.0, -7.0, 8.7), (-5.6, -6.8, 9.2)))
+    MO = wall(WIN, 12.70, 7.0)
+    ax_ = Vector((-math.sin(math.radians(WIN)), math.cos(math.radians(WIN)), 0))
+    sb.mesh("moon_pane", [MO + ax_ * (.52 * math.cos(math.tau * q / 48)) + Vector((0, 0, .52 * math.sin(math.tau * q / 48))) for q in range(48)], [tuple(range(48))], sb.emis("moon_pane", (1.5, 1.25, .8)))
     F = s3.folk
     T5, T7 = 9.0, 16.3
     D = lambda o, l=0, tu=0: (lambda: s3.uncle_da(m, .15, .25, offer=o, lean=l, turn=tu))
     st.pose(m, 0, D(-.4)); st.hold(m, 4.9); st.pose(m, 6.0, D(.75, 3)); st.pose(m, 7.4, D(.6, 4)); st.hold(m, 9.2)
 
-    def show():
-        s3.uncle_da(m, .15, .25, offer=1.0, turn=24)
-        raise_wrist(m)
-    st.pose(m, 10.6, show); st.hold(m, 21.8)
+    show = palm_up(m, lambda: s3.uncle_da(m, .15, .25, offer=1.0, turn=24))
+    st.pose(m, 10.4, show); st.hold(m, 22.3)
     h = m.matrix_world @ m.pose.bones["hand.L"].tail
-    grips(st, m, [(0, "relax"), (9.2, "relax"), (10.4, "pinch"), (T5 + 4.4, "pinch"), (T5 + 5.1, "fist"), (T5 + 5.6, "fist"), (T5 + 6.4, "open")], (T5 + 4.4, T5 + 5.05))
-    coins = [o for o in bpy.data.objects if o.name.startswith("coin")]
+    pc, n0, _ = palm_of(m)
+    c0 = pc + n0 * .085 + Vector((0, -.05, 0))
+    parts = s3.coin_solid(c0)
+    H = m.pose.bones["hand.L"]
+    G0 = (m.matrix_world @ H.matrix).inverted()
+    lay = Matrix.Translation(c0) @ Vector((0, -1, 0)).rotation_difference(n0).to_matrix().to_4x4() @ Matrix.Translation(-c0)
 
-    def appear(t):
-        if t < 10.5:                                                    # 鏡頭在他背後時才拿出來
-            for o in coins:
-                o.hide_render = True
-    st.extra.append(appear)
+    def trick(t):
+        """跟小菜同一招：手打開，硬幣躺在掌心；握起；再打開，沒了。硬幣固定在手掌上，不會穿過手指。"""
+        plan = [(0, "relax"), (9.2, "relax"), (9.8, "fist"), (10.9, "fist"), (11.4, "open"), (13.5, "open"), (13.95, "fist"), (14.7, "fist"), (15.2, "open")]
+        i = next((j for j, q in enumerate(plan) if q[0] >= t), len(plan))
+        if i in (0, len(plan)):
+            faces.grip(m, plan[0 if i == 0 else -1][1])
+        else:
+            a, b = plan[i - 1], plan[i]
+            faces.grip(m, a[1], other=b[1], mix=sm(t, a[0], b[0]))
+        G = m.matrix_world @ H.matrix @ G0
+        near = .30 + .25 * sm(t, 12.2, 13.0)
+        for o in parts:
+            if "glow" in o.name:
+                o.matrix_world = Matrix.Translation(G @ c0) @ Matrix.Scale(near, 4) @ Matrix.Translation(-c0)
+            else:
+                o.matrix_world = G @ lay
+            o.hide_render = not 11.1 <= t < 13.78
+    st.extra.append(trick)
     # 朋友：聊天 → 安靜轉向達叔 → 放下酒杯往前靠 → 嚇到
     sway(st, cap, 2.6, lambda: F(cap, -3.05, -1.3, True, lean=6, hand=(1.4, 1.2), turn=8), lambda: F(cap, -3.05, -1.3, True, lean=-4, hand=(1.3, .7), turn=8), .9)
     st.pose(cap, 5.0, lambda: F(cap, -3.05, -1.3, True, lean=2, turn=8)); st.pose(cap, 6.2, lambda: F(cap, -3.05, -1.3, True, lean=6, turn=10))
-    sway(st, lady, 2.8, lambda: F(lady, -1.9, .75, False, .78, lean=6, hand=(1.2, 1.1), turn=8), lambda: F(lady, -1.9, .75, False, .78, lean=-5, hand=(1.2, .6), turn=8), .8)
-    st.hold(lady, 5.1); st.pose(lady, 5.8, lambda: F(lady, -1.9, .75, True, .78, lean=3, turn=30))
+    sway(st, lady, 2.8, lambda: F(lady, -2.75, .95, False, .78, lean=6, hand=(1.2, 1.1), turn=8), lambda: F(lady, -2.75, .95, False, .78, lean=-5, hand=(1.2, .6), turn=8), .8)
+    st.hold(lady, 5.1); st.pose(lady, 5.8, lambda: F(lady, -2.75, .95, True, .78, lean=3, turn=30))
     st.pose(youth, 0, lambda: F(youth, 2.3, 1.2, False, .79, lean=2, turn=16)); st.hold(youth, 6)
-    lean = {cap: lambda: F(cap, -3.05, -1.3, True, lean=13, hand=(1.2, .5), turn=10), lady: lambda: F(lady, -1.9, .75, True, .78, lean=11, hand=(1.1, .55), turn=30),
+    lean = {cap: lambda: F(cap, -3.05, -1.3, True, lean=13, hand=(1.2, .5), turn=10), lady: lambda: F(lady, -2.75, .95, True, .78, lean=5, hand=(1.1, .55), turn=30),
             youth: lambda: F(youth, 2.3, 1.2, False, .79, lean=12, hand=(1.2, .55), turn=16)}
-    wild = {cap: lambda: F(cap, -3.3, -1.3, True, lean=-11, hand=(1.1, 3.5), other=(.1, 3.7), turn=10), lady: lambda: F(lady, -2.1, .75, True, .78, lean=-9, hand=(.75, 2.9), other=(.45, 2.7), turn=30),
+    wild = {cap: lambda: F(cap, -3.3, -1.3, True, lean=-11, hand=(1.1, 3.5), other=(.1, 3.7), turn=10), lady: lambda: F(lady, -2.6, .95, True, .78, lean=-9, hand=(.75, 2.9), other=(.45, 2.7), turn=30),
             youth: lambda: F(youth, 2.4, 1.2, False, .79, lean=-11, hand=(.9, 3.7), other=(-.2, 3.6), turn=16)}
     for i, r in enumerate(lean):
         st.hold(r, 9.4 + .2 * i); st.pose(r, 11.6 + .2 * i, lean[r]); st.hold(r, T7 + .10 + .08 * i)
@@ -660,68 +719,89 @@ def shot11(st):
     st.talk(cap, (0, 2.4), (T7 + .1, T7 + 3), loud=1.1); st.talk(lady, (.8, 3.3), (T7 + .1, T7 + 3), loud=1.1)
     st.talk(youth, (2.0, 4.0), (T7 + .1, T7 + 3), loud=1.1); st.talk(m, (5.5, 5.9), (6.2, 8.5))
     X = lambda l: (lambda: s3.xiao_cai(x, 3.7, -1.9, turn=-14, scale=.78, lift=l))
-    st.pose(x, 0, X(.0)); st.hold(x, T7 + 2.3); st.pose(x, T7 + 3.0, X(.28)); st.hold(x, 21.8)
+    st.pose(x, 0, X(.0)); st.hold(x, T7 + 2.3); st.pose(x, T7 + 3.0, X(.28)); st.hold(x, 22.3)
     st.talk(x, (T7 + 3.4, T7 + 5.1), loud=.8)
-    s3.candle(-2.9, -3.0); s3.candle(1.5, -1.4); s3.mug(-1.6, -3.2, turn=30); s3.mug(-.3, -2.6, turn=30, kind="goblet"); s3.mug(2.2, -2.7, turn=20)
+    s3.candle(.55, -2.9); s3.mug(-1.6, -3.2, turn=30); s3.mug(-.5, -3.0, turn=30, kind="goblet"); s3.mug(2.2, -2.7, turn=20)
     # 攝影機
-    fl = Vector((-2.9, -3.0, TOP + .98))
-    st.look(0, fl + Vector((-.06, -.42, 0)), fl, 44, 0)
-    st.look(.35, fl + Vector((-.25, -1.0, .02)), fl + Vector((.1, 0, .15)), 42, 0)
-    st.look(1.5, (-5.0, -7.2, 4.7), (-2.6, -.4, 6.3), 36, 1, on=(-2.6, -.6, 6))
-    st.look(3.8, (-2.4, -8.6, 4.5), (-.9, 0, 6.8), 38, 1, on=(.1, .2, 6.5))
-    st.look(6.0, (-1.3, -7.8, 4.7), (-.5, 0, 6.85), 40, 1, on=(.1, .2, 6.5))
-    st.look(8.3, (-.7, -6.6, 5.2), (-.15, 0, 6.6), 40, 0, on=(.1, .2, 6.5))
-    P = lambda a, r, z: (s3.CENTER.x + r * math.sin(math.radians(a)), s3.CENTER.y - r * math.cos(math.radians(a)), z)
-    for t, a, r, z, ln in ((9.2, 52, 6.4, 5.7, 36), (10.1, 118, 7.6, 6.4, 32), (11.0, 186, 7.7, 6.8, 31), (11.9, 254, 7.7, 6.4, 32), (12.7, 318, 7.0, 5.8, 38)):
-        st.look(t, P(a, r, z), (0, -.7, 6.2), ln, -2, on=(.1, .1, 6.2))              # 順著同一個方向繞一整圈
-    st.look(13.6, h + Vector((.1, -4.4, -.2)), h + Vector((.1, 0, .40)), 48, 0, h)
-    st.look(T7 - .05, h + Vector((-.1, -4.0, -.25)), h + Vector((.08, 0, .38)), 50, 0, h)
+    fl = Vector((.55, -2.9, TOP + .98))                                  # 蠟燭就在達叔面前
+    face = Vector((.1, .2, 6.6))
+    P = lambda a, r, z: Vector((s3.CENTER.x + r * math.sin(math.radians(a)), s3.CENTER.y - r * math.cos(math.radians(a)), z))
+    st.look(0, fl + Vector((.06, -.42, 0)), fl, 44, 0)
+    st.look(.40, fl + Vector((.30, -1.2, .05)), fl + Vector((-.10, 0, .25)), 43, 0)
+    st.look(1.7, P(33, 6.6, 4.9), (-.35, 0, 6.3), 38, 1, on=face)
+    st.look(5.5, P(30, 6.2, 4.9), (-.35, 0, 6.5), 39, 1, on=face)
+    st.look(8.7, P(24, 5.7, 5.1), (-.35, 0, 6.5), 40, 0, on=face)
+    st.look(10.6, P(-8, 6.4, 5.6), (-.5, -.2, 6.3), 36, -1, on=face)          # 只繞到對面，不轉圈
+    st.look(12.4, h + Vector((-.60, -4.4, .30)), h + Vector((.20, 0, .25)), 48, 0, h)
+    st.look(T7 - .05, h + Vector((-.70, -3.5, .22)), h + Vector((.08, 0, .22)), 50, 0, h)
     st.look(T7 + .95, (-.3, -12.2, 5.2), (0, 0, 7.0), 36, 0, on=(0, 0, 6))             # 直接拉開
-    st.look(T7 + 2.1, (.2, -12.0, 5.1), (.35, 0, 6.9), 36, 1, on=(0, 0, 6))
-    st.look(T7 + 3.3, (1.6, -8.4, 5.3), (3.2, -1.6, 6.3), 42, 0, on=(3.7, -1.9, 6))
-    st.look(T7 + 4.9, (1.9, -7.4, 5.4), (3.2, -1.6, 6.35), 43, 0, on=(3.7, -1.9, 6))
-    La = lampc(Vector((5.4, 2.6, 9.3)))
-    st.look(T7 + 5.45, La + Vector((-.1, -.62, 0)), La, 46, 0)
+    st.look(T7 + 2.1, (0, -12.0, 5.1), (.35, 0, 6.9), 36, 1, on=(0, 0, 6))
+    at_pose(st, x, -1)
+    k = spot(x)
+    d = (MO - k).normalized()                                               # 小菜、窗戶、月亮排成一直線
+    line = lambda q, side=0, up=0: k + d * q + Vector((side, 0, up))
+    st.look(T7 + 3.3, line(-6.2, -.35), line(8, -.35), 42, 0, on=k)
+    st.look(T7 + 5.0, line(-4.9, -.18), line(8, -.10), 43, 0, on=k)
+    st.look(T7 + 5.35, line(-.35), line(8), 43, 0, on=line(1))             # 直接穿過小菜
+    st.look(T7 + 5.95, wall(WIN, 11.7, 7.0), MO, 46, 0)
 
     def light(t):
         c = bpy.context.scene.camera.location
-        if t < 8.3:
-            return Vector((-5, -7.2, 5)).lerp(Vector((-.7, -8, 5)), sm(t, 1.5, 6))
-        return c if t < T7 + 4 else c.lerp(Vector((.8, -9, 5)), sm(t, T7 + 4, T7 + 4.9))
+        if t < 8.7:
+            return behind(P(29, 6.0, 5), face)
+        if t < T7 + 2:
+            return behind(P(29, 6.0, 5), face).lerp(c, sm(t, 8.7, 10.2))
+        return c.lerp(behind(line(-5), k), sm(t, T7 + 2.0, T7 + 3.2)) if t < T7 + 4.9 else behind(line(-5), k)
     st.light = light
 
 
 def shot12(st):
-    """第三段一鏡到底：提燈 → 夜路 → 停下 → 繞到月亮前，升高拉遠。"""
-    m, x = night(st, 5.0, 7.0)
+    """第三段一鏡到底：窗外的月亮 → 夜路 → 達叔停下來轉身面對小菜 → 緩緩環繞 → 兩人中間是月亮。"""
+    m, x = night(st, .9, 4.2)
     for o in list(bpy.data.objects):                                    # 停下來之後，鏡頭和人之間不能有樹
         if o.name.startswith("scroll_tree"):
             c = sum((o.matrix_world @ Vector(q) for q in o.bound_box), Vector()) / 8
-            if -22 < c.x < 5 and c.y < 0:
+            if (-22 < c.x < 5 and c.y < 0) or math.hypot(c.x + 5.4, c.y - 11.5) < 6:      # 還有擋在月亮前面那棵
                 bpy.data.objects.remove(o)
     st.clear_trees = True
 
+    lamp = {}
+
     def lean(t):
         st.go(t)
+        r = sm(t, 4.1, 5.2)                                             # 停下來，轉身面對小菜講話；提燈跟著轉到兩人中間
+        hip = m.matrix_world @ m.data.bones["pelvis"].head_local
+        R = Matrix.Translation(hip) @ Matrix.Rotation(math.radians(180 * r), 4, "Z") @ Matrix.Translation(-hip)
+        for o in st.lamp:
+            o.matrix_world = R @ Matrix.Translation((st.dx, 0, 0)) @ lamp.setdefault(o.name, Matrix.Translation((-o.matrix_world.translation.x, 0, 0)) @ o.matrix_world)
+        m.matrix_world = R @ m.matrix_world
+        bpy.context.view_layer.update()
         k = sm(t, 16.7, 18.2)                                           # 說到「靠過來」，小菜自己靠過去
         if k > 0:
             W = x.matrix_world.copy()
             hip = W @ x.data.bones["pelvis"].head_local
-            x.matrix_world = Matrix.Translation((-.62 * k, 0, 0)) @ Matrix.Translation(hip) @ Matrix.Rotation(math.radians(-11 * k), 4, "Y") @ Matrix.Translation(-hip) @ W
+            x.matrix_world = Matrix.Translation((-.40 * k, 0, 0)) @ Matrix.Translation(hip) @ Matrix.Rotation(math.radians(-11 * k), 4, "Y") @ Matrix.Translation(-hip) @ W
             bpy.context.view_layer.update()
     st.extra.append(lean)
-    st.talk(x, (1.7, 3.8), (6.9, 8.0)); st.talk(m, (4.3, 6.4), (8.5, 11.6), (12.4, 14.5), (15.1, 18.2))
+    st.talk(x, (2.0, 4.0), (6.9, 8.0)); st.talk(m, (4.3, 6.4), (8.5, 11.6), (12.4, 14.5), (15.1, 18.2))
     st.follow = True
-    L = lampc(Vector((-2.5, 0, 4)))
     on = (.7, 0, 5)
-    st.look(0, L + Vector((-.1, -.60, 0)), L, 46, 0)
-    st.look(1.5, (-3.4, -14.5, 3.0), (.2, 0, 6.2), 40, 1, on=on)
-    st.look(4.0, (-1.4, -12.5, 3.3), (.5, 0, 5.9), 40, 0, on=on)
-    st.look(7.4, (-6.6, -8.6, 3.2), (.6, 0, 5.8), 38, -1, on=on)
-    st.look(10.6, (-7.4, -8.0, 3.3), (.7, 0, 5.8), 39, 0, on=on)
-    st.look(13.2, (-3.0, -11.8, 2.8), (.6, 0, 5.7), 39, 0, on=on)          # 環繞回來，月亮慢慢進畫面
-    st.look(15.6, (1.4, -13.0, 2.7), (.55, 0, 6.0), 39, 0, on=on)
-    st.look(19.5, (2.6, -19.0, 4.2), (.2, 0, 8.3), 38, 0, on=on)
+    mo = next(o for o in bpy.data.objects if o.name.startswith("moon"))
+    M = sum((mo.matrix_world @ Vector(q) for q in mo.bound_box), Vector()) / 8
+    print("moon", tuple(round(q, 1) for q in M), tuple(round(q, 1) for q in mo.dimensions), flush=True)
+    Q = lambda a, r, z: Vector((.7 + r * math.sin(math.radians(a)), -r * math.cos(math.radians(a)), z))
+    C0 = Q(-44, 13.5, 3.4)
+    M = C0 + (M - C0).normalized() * 14                                    # 注視點拉近，轉下來時才不會甩過頭
+    st.look(0, C0, M, 330, 0)
+    st.look(.45, C0, M, 230, 0)
+    st.look(1.1, Q(-43.5, 13.3, 3.3), M.lerp(Vector((.4, 0, 6.0)), .55), 75, 0)
+    st.look(1.8, Q(-43, 13.0, 3.2), (.5, 0, 6.0), 41, 0, on=on)
+    st.look(1.95, Q(-43, 12.95, 3.2), (.5, 0, 6.0), 40, 0, on=on)
+    st.look(3.0, Q(-42, 12.4, 3.1), (.6, 0, 5.8), 40, 0, on=on)
+    st.look(4.6, Q(-40, 11.8, 3.1), (.7, 0, 5.8), 40, 0, on=on)
+    st.look(10.5, Q(-22, 11.6, 3.0), (.7, 0, 5.8), 40, 0, on=on)            # 只往一個方向慢慢繞
+    st.look(15.2, Q(-3, 12.4, 2.8), (.7, 0, 6.1), 39, 0, on=on)
+    st.look(19.5, Q(2, 18.5, 4.0), (.7, 0, 8.0), 38, 0, on=on)
 
 
 def main():
