@@ -532,7 +532,9 @@ def sky(moon):
         el = cr.elements.new(p)
         el.color = (*c, 1)
     cr.elements.remove(cr.elements[0])
-    cr.elements.remove(cr.elements[-1])
+    for el in cr.elements:                              # 預設的白色端點和新的重疊，一起蓋成夜色
+        if el.position > .99:
+            el.color = (.23, .163, .077, 1)
     K(add.outputs[0], ramp.inputs[0])
     disc, mix, bg = N("ShaderNodeMapRange"), N("ShaderNodeMix"), N("ShaderNodeBackground")
     disc.inputs["From Min"].default_value, disc.inputs["From Max"].default_value = .9905, .9925
