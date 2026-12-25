@@ -9,12 +9,17 @@ import craft
 from ep1_cut import H, ROOT, W, raw, write
 from ep1_script import SHOTS
 
+# 錄音裡還有、但定稿已刪的句子（切句時要照實際錄的內容算）
+DROP = ["他又變了一次，更大聲。", "還是沒有人看見。"]
+SKIP = "第三次，"                                   # 這幾個字從停頓處剪掉
+
 SRC = f"{ROOT}/renders/voice/旁白_原版.wav"
 D, OUT = f"{ROOT}/build/rough", f"{ROOT}/renders"
 TEMPO, GAP, TAIL, FPS = 1.375, .5, 2.0, 24
 LINES = [t for s in SHOTS for _, t in s]
+RECORDED = LINES[:2] + DROP + [SKIP + LINES[2]] + LINES[3:]
 # 每句配的畫面：(鏡, 起秒, 迄秒, 是否只是暫代)
-PIC = [(10, .6, 3.0, 0), (10, 3.0, 4.2, 0), (10, 1.8, 3.6, 1), (10, 7.8, 9.4, 1), (10, 3.9, 5.6, 1), (10, 5.6, 7.0, 1), (10, 6.6, 7.6, 1),
+PIC = [(10, .6, 3.0, 0), (10, 3.0, 4.2, 0), (10, 3.9, 5.6, 1), (10, 5.6, 7.0, 1), (10, 6.6, 7.6, 1),
        (11, 1.0, 3.6, 1), (11, 4.8, 6.6, 1), (11, 6.8, 7.8, 1), (11, 8.5, 11.2, 1), (11, 11.4, 14.4, 0), (11, 14.3, 15.3, 0), (11, 15.2, 16.4, 0), (11, 16.5, 18.8, 0),
        (12, .2, 2.4, 0), (12, 2.0, 4.6, 0), (12, 5.0, 7.6, 1), (12, 15.0, 17.4, 1), (12, 8.6, 11.0, 1), (12, 14.0, 18.2, 0)]
 assert len(PIC) == len(LINES)
@@ -46,10 +51,10 @@ def split():
             gaps.append([max(a, 0), b])
     head = gaps.pop(0)[1] if gaps and gaps[0][0] < .05 else 0
     tail = gaps.pop()[0] if gaps and gaps[-1][1] > total - .05 else total
-    chars = [len(re.sub(r"[，。：！]", "", t)) for t in LINES]
+    chars = [len(re.sub(r"[，。：！]", "", t)) for t in RECORDED]
     spoken = tail - head - sum(b - a for a, b in gaps)
     rate = spoken / sum(chars)
-    n, m = len(LINES), len(gaps)
+    n, m = len(RECORDED), len(gaps)
     ends = [(head, head)] + [tuple(g) for g in gaps] + [(tail, tail)]
     before = [0.0]
     for a, b in ends[1:]:
@@ -81,7 +86,15 @@ def split():
 
 def voice():
     os.makedirs(D, exist_ok=True)
-    cuts, clips, t, rows = split(), [], 0.0, []
+    cuts, clips, t, rows = [], [], 0.0, []
+    for text, (a, b) in zip(RECORDED, split()):
+        if text in DROP:
+            continue
+        if text.startswith(SKIP):                                       # 從「第三次」後面的停頓開始
+            inner = [e for s, e in silences(SRC, .2) if a + .2 < s < a + 1.2]
+            assert inner, "找不到可以剪的停頓"
+            a = inner[0]
+        cuts.append((a, b))
     for k, (a, b) in enumerate(cuts):
         p = f"{D}/s{k:02d}.wav"
         run("ffmpeg", "-v", "error", "-y", "-i", SRC, "-af", f"atrim={max(a - .04, 0)}:{b + .08},asetpts=PTS-STARTPTS,atempo={TEMPO}", p)
