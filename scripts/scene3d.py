@@ -406,10 +406,10 @@ def grove():
         el.color = (.105 + .125 * k, .073 + .09 * k, .034 + .043 * k, 1)
 
 
-def arena():
+def arena(power=1.0):
     """可以環繞拍攝的酒館：牆是一整圈，背光永遠在鏡頭對面。"""
     clear()
-    LIGHTS[:] = [((0, 8.0, 6.3), 1.15, 2.9), ((0, 9.0, 8.6), .26, 4.6)]
+    LIGHTS[:] = [((0, 8.0, 6.3), 1.15 * power, 2.9), ((0, 9.0, 8.6), .26 * power, 4.6)]
     mat = lit("wallp", (.90, .70, .40), .34, .45, (1, 1, .55), .006)
     n, r = 96, 13.0
     ring = [(CENTER.x + r * math.cos(math.tau * i / n), CENTER.y + r * math.sin(math.tau * i / n)) for i in range(n)]
@@ -569,7 +569,7 @@ def coin3(c, r=.15, glow=True):
     dark, gold = sb.emis("coin_dark", (.34, .245, .11)), sb.emis("coin_gold", (1.0, .90, .60))
     teeth = [((r if i % 2 else r * .955) * math.cos(a), (r if i % 2 else r * .955) * math.sin(a)) for i, a in enumerate(math.tau * i / 72 for i in range(72))]
     face(r, 0, dark, teeth)
-    face(r * .92, -.006, gold)
+    face(r * .88, -.006, gold)
     face(r * .74, -.012, dark)
     face(r * .70, -.018, gold)
     star = [((r * .54 if i % 2 == 0 else r * .20) * math.sin(math.tau * i / 16), (r * .54 if i % 2 == 0 else r * .20) * math.cos(math.tau * i / 16)) for i in range(16)]
@@ -732,6 +732,45 @@ def shot1():
     mug(.3, -1.4)
     mug(1.7, -2.2, turn=30)
     return [(0, (-2.4, -13.4, 6.1), (-.5, 0, 6.5), 46, -1), (1, (.7, -11.0, 5.8), (.15, 0, 6.15), 47, 0)]
+
+
+def handshot(master_hand, name, other=None, mix=0.0, orbit_deg=0.0):
+    """手的特寫：用角色自己的手。回傳攝影機路徑。小菜背後的人在聊天，達叔背後的人都湊過來。"""
+    import faces
+    master, xc = sb.load()
+    a, b, c = cast(master, "cap", "lady", "youth")
+    gone(xc if master_hand else master)
+    arena(.60)                                          # 背光壓暗，硬幣才會是最亮的
+    who = master if master_hand else xc
+    if master_hand:
+        uncle_da(master, 1.5, -.9, offer=1.0, turn=24)
+        folk(a, -2.9, 1.5, True, .84, lean=12, turn=14)
+        folk(b, -1.25, 2.6, True, .80, lean=9, turn=26)
+        folk(c, 2.6, 2.4, False, .80, lean=9, turn=10)
+        for r in (a, b, c):
+            faces.mouth(r, .35)
+    else:
+        xiao_cai(xc, 2.5, -1.2, turn=24, lift=.62, scale=.84)
+        gone(b, c)
+    x0, y0 = sb.screen(who, "hand.L")                    # 手腕自然往上抬
+    sb.aim(who, "hand.L", x0 - 300, y0 - 330, 0)
+    faces.grip(who, name, other=other, mix=mix)
+    W, B = who.matrix_world, who.pose.bones
+    h = W @ B["hand.L"].tail
+    if name == "pinch":
+        tips = [W @ B[f"finger{k}_2.L"].tail for k in (1, 2, 4)]
+        c = sum(tips, Vector()) / 3
+        out = (c - W @ B["hand.L"].head).normalized()
+        coin3(Vector((c.x + out.x * .07, min(q.y for q in tips) - .05, c.z + out.z * .07)), .15)
+    candle(-2.5, -.6)
+    q = math.radians(orbit_deg)
+    d = Vector((-.45, -4.3, -.3))
+    pos = h + Vector((d.x * math.cos(q) - d.y * math.sin(q), d.x * math.sin(q) + d.y * math.cos(q), d.z))
+    if not master_hand:                                 # 背對著小菜，跟畫面外的人聊天
+        folk(a, pos.x + (h.x - .70 - pos.x) * (1.4 - pos.y) / (h.y - pos.y), 1.4, False, .82)
+        faces.mouth(a, .6)
+    f = (h - pos).length / (h + Vector((.05, 0, .42)) - pos).length
+    return [(k, tuple(pos), tuple(h + Vector((.05, 0, .42))), 52, 0, f) for k in (0, 1)]
 
 
 def closeup(master_hand):

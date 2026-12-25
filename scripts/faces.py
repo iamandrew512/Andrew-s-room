@@ -195,3 +195,31 @@ def _ball(name, c, r, mat):
     v = [c + r * Vector((math.sin(math.pi * j / m) * math.cos(math.tau * i / n), math.sin(math.pi * j / m) * math.sin(math.tau * i / n), math.cos(math.pi * j / m)))
          for j in range(m + 1) for i in range(n)]
     return sb.mesh(name, v, [(j * n + i, (j + 1) * n + i, (j + 1) * n + (i + 1) % n, j * n + (i + 1) % n) for j in range(m) for i in range(n)], mat)
+
+
+# ---------------------------------------------------------------- 手：每根手指三節都能彎
+# 順序：小指、無名指、中指、食指、拇指；每根三節的彎曲角度
+GRIP = {
+    "open":  ((0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    "relax": ((22, 26, 18), (18, 22, 16), (14, 18, 14), (10, 14, 10), (8, 8, 6)),
+    "pinch": ((8, 14, 10), (14, 20, 14), (24, 30, 20), (44, 46, 22), (22, 20, 10)),
+    "fist":  ((78, 92, 62), (80, 94, 62), (80, 94, 62), (76, 92, 62), (22, 72, 74)),
+}
+
+
+def grip(rig, name, side="L", other=None, mix=0.0):
+    """手勢；給 other 和 mix 可以停在兩個手勢之間（張開到一半）。"""
+    a, b = GRIP[name], GRIP[other or name]
+    for f in range(5):
+        for k in range(3):
+            n = f"finger{f}_{k}.{side}"
+            d, pb = rig.data.bones[n], rig.pose.bones[n]
+            if "rest" not in pb:
+                pb["rest"] = [c for row in pb.matrix_basis for c in row]
+            r = list(pb["rest"])
+            base = Matrix([r[i * 4:i * 4 + 4] for i in range(4)])
+            deg = a[f][k] + (b[f][k] - a[f][k]) * mix
+            L = d.matrix_local.to_3x3().to_4x4()
+            sg = -1 if f == 4 else 1
+            pb.matrix_basis = L.inverted() @ Matrix.Rotation(math.radians(sg * deg), 4, "Y") @ L @ base
+    bpy.context.view_layer.update()
