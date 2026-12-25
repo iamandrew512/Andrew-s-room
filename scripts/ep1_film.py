@@ -387,8 +387,8 @@ def shot3(st):
     k = spot(x)
     st.look(0, k + Vector((.08, .22, 0)), k + Vector((-.25, -.8, 0)), 40, 0)
     st.look(.9, (4.2, 4.2, 5.9), (2.2, -.4, 6.5), 40, 1, on=(3.0, .6, 6))
-    st.look(2.4, (4.9, 6.4, 6.3), (1.3, -.9, 6.8), 39, 0, on=(3.0, .6, 6))
-    st.look(4.4, (5.2, 8.4, 8.2), (.5, -1.4, 6.6), 33, -1, on=(3.0, .6, 6))
+    st.look(2.4, (4.6, 5.6, 6.3), (1.3, -.9, 6.8), 39, 0, on=(3.0, .6, 6))
+    st.look(4.4, (4.7, 6.8, 8.1), (.5, -1.4, 6.6), 31, -1, on=(3.0, .6, 6))
     w = wall(238, 12.75, 7.45)
     st.look(5.45, wall(238, 11.3, 7.45), w, 36, 0)
     st.light = lambda t: Vector((5.2, 8.6, 6))
@@ -559,6 +559,7 @@ def shot8(st):
             c = sum((o.matrix_world @ Vector(q) for q in o.bound_box), Vector()) / 8
             if -22 < c.x < -4 and c.y < 0:
                 bpy.data.objects.remove(o)
+    st.clear_trees = True
     st.extra.append(st.go)
     st.talk(x, (1.7, 3.8), (6.9, 8.0)); st.talk(m, (4.3, 6.4), (8.5, 11.6))
     st.follow = True
@@ -605,6 +606,18 @@ def main():
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 1080, 1920, res
     sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.denoiser = 8, True, "OPENIMAGEDENOISE"
     sc.render.use_persistent_data = True
+    if getattr(st, "clear_trees", False):               # 鏡頭會撞到的樹先拿掉
+        path = []
+        for f in range(int(LEN[n] * FPS)):
+            st.apply(f / FPS)
+            camera(st.cam, f / FPS)
+            path.append(sc.camera.location + Vector((st.dx, 0, 0)))
+        for o in list(bpy.data.objects):
+            if o.name.startswith("scroll_tree"):
+                vs = [o.matrix_world @ v.co for v in o.data.vertices[::7]]
+                if any((v - q).length < 1.3 for q in path[::3] for v in vs):
+                    print("remove", o.name, flush=True)
+                    bpy.data.objects.remove(o)
     d = os.path.join(OUT, str(n))
     os.makedirs(d, exist_ok=True)
     only = os.environ.get("ONLY")
@@ -617,6 +630,11 @@ def main():
         camera(st.cam, t)
         if getattr(st, "follow", False):
             sc.camera.location.x += st.dx
+        if sc.get("orbit"):                                 # 不准穿牆
+            v = sc.camera.location - s3.CENTER
+            if math.hypot(v.x, v.y) > 11.9:
+                k = 11.9 / math.hypot(v.x, v.y)
+                sc.camera.location = s3.CENTER + Vector((v.x * k, v.y * k, v.z))
         if getattr(st, "fstop", None):
             sc.camera.data.dof.aperture_fstop = st.fstop(t)
         if getattr(st, "light", None):
