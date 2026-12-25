@@ -12,7 +12,7 @@ import scene3d as s3
 
 sb, TOP, FLOOR = s3.sb, s3.TOP, s3.FLOOR
 FPS = 12
-LEN = {10: 7.3, 1: 3.5, 2: 5.5, 3: 5.5, 4: 9.0, 5: 7.5, 7: 5.5, 8: 12.0, 9: 7.5}
+LEN = {10: 8.05, 1: 3.5, 2: 5.5, 3: 5.5, 4: 9.0, 5: 7.5, 7: 5.5, 8: 12.0, 9: 7.5}
 OUT = os.path.join(sb.ROOT, "build", os.environ.get("FILM", "film"))
 
 
@@ -224,35 +224,80 @@ def shot2(st):
     st.light = lambda t: Vector((h.x, -6, 6))
 
 
+def palm_of(rig):
+    """手掌中心和掌心朝向（用手指彎曲的方向判斷）。"""
+    W, B = rig.matrix_world, rig.pose.bones
+    tips = lambda: sum((W @ B[f"finger{k}_2.L"].tail for k in range(4)), Vector()) / 4
+    faces.grip(rig, "open"); bpy.context.view_layer.update(); a = tips()
+    faces.grip(rig, "open", other="relax", mix=1); bpy.context.view_layer.update(); b = tips()
+    faces.grip(rig, "open"); bpy.context.view_layer.update()
+    base = sum((W @ B[f"finger{k}_0.L"].head for k in range(4)), Vector()) / 4
+    root = W @ B["hand.L"].head
+    ax = (base - root).normalized()
+    n = b - a
+    n = (n - ax * n.dot(ax)).normalized()
+    return root.lerp(base, .95), n, ax
+
+
 def shot10(st):
-    """開場：貼著硬幣往下掉，越拉越遠，落進小菜手裡；握起、打開、不見；朋友慢半拍才轉頭。"""
+    """開場：硬幣貼著鏡頭翻轉落下，掉在小菜掌心彈一下、躺平；握起、打開、不見；朋友慢半拍才轉頭。"""
     m, x = sb.load()
     cap, lady = s3.cast(m, "cap", "lady")
     s3.gone(m)
     s3.arena(.62)
+    LAND, D = 2.5, .75
+    roll = [0]
+    clean = x.pose.bones["hand.L"].matrix_basis.copy()
 
-    def hand(lift, dip=0):
+    def hand(lift, dip=0, r=None):
         s3.xiao_cai(x, 2.5, -1.2, turn=24, lift=lift, scale=.84)
+        pb = x.pose.bones["hand.L"]
+        pb.matrix_basis = clean                                      # 不清掉的話，轉過的角度會一直累加
+        bpy.context.view_layer.update()
         px_, py_ = sb.screen(x, "hand.L")
-        sb.aim(x, "hand.L", px_ - 300, py_ - 170 + dip, 0)
+        sb.aim(x, "hand.L", px_ - 300, py_ - 40 + dip, 0)
+        pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(math.radians(roll[0] if r is None else r), 4, "Y")
         faces.mouth(x, 0)
-    st.pose(x, 0, lambda: hand(.62)); st.hold(x, 2.05)
-    st.pose(x, 2.2, lambda: hand(.57, 40))                       # 接到硬幣，手沉一下
-    st.pose(x, 2.5, lambda: hand(.62)); st.hold(x, 5.0)
-    st.pose(x, 6.2, lambda: hand(.48))
+    want, best = Vector((0, -.60, .80)), -9                          # 掌心朝上、微微朝鏡頭
+    for q in range(-180, 180, 10):
+        hand(.62, r=q)
+        k = palm_of(x)[1].dot(want)
+        if k > best:
+            best, roll[0] = k, q
+    print("roll", roll[0], round(best, 2), flush=True)
+    st.pose(x, 0, lambda: hand(.62)); st.hold(x, LAND)
+    st.pose(x, LAND + .17, lambda: hand(.57, 14))                    # 接到硬幣，手沉一下
+    st.pose(x, LAND + .45, lambda: hand(.62)); st.hold(x, 5.0 + D)
+    st.pose(x, 6.2 + D, lambda: hand(.48))
     at_pose(st, x, 0)
-    W, B = x.matrix_world, x.pose.bones
-    h = W @ B["hand.L"].tail
-    c0 = Vector((h.x - .10, h.y - .22, h.z + 2.7))
-    parts = s3.coin3(c0)
-    faces.grip(x, "open")
+    h = x.matrix_world @ x.pose.bones["hand.L"].tail
+    pc, n0, ax0 = palm_of(x)
+    rest = pc + n0 * .085 + Vector((0, -.05, 0))
+    c0 = rest + Vector((0, 0, 2.6))
+    H = x.pose.bones["hand.L"]
+    local = (x.matrix_world @ H.matrix).inverted()
+    rl, nl = local @ rest, local.to_3x3() @ n0
+    parts = s3.coin_solid(c0)
+    axis = Vector((1, .0, .16)).normalized()                         # 稍微歪的軸，翻起來才自然
+    lay = Vector((0, -1, 0)).rotation_difference(n0).to_matrix().to_4x4()
+    first = max(range(0, 360, 5), key=lambda q: -(Matrix.Rotation(math.radians(q), 3, axis) @ n0).y)
 
-    def palm():
-        W = x.matrix_world
-        return (W @ B["hand.L"].tail) + Vector((-.10, -.22, .13))
+    def coin(t):
+        """位置和還剩多少角度沒翻完。"""
+        W = x.matrix_world @ H.matrix
+        g = W @ rl
+        full = first + 360 * 2
+        if t < LAND:
+            u = max(0, (t - .55) / (LAND - .55))
+            p = c0.lerp(rest, .25 * u + .75 * u ** 2.4)
+            return p, full * (1 - u)
+        k = t - LAND
+        hop = .15 * max(0, math.sin(math.pi * k / .34)) if k < .34 else .04 * max(0, math.sin(math.pi * (k - .34) / .17)) if k < .51 else 0
+        wob = 24 * math.exp(-5 * k) * math.sin(k * 21)               # 彈一下，晃一晃，躺平
+        return g + Vector((0, 0, hop)), wob
 
     def run(t):
-        plan = [(2.35, "open"), (2.7, "fist"), (3.05, "fist"), (3.4, "open")]
+        plan = [(2.45 + D, "open"), (2.8 + D, "fist"), (3.05 + D, "fist"), (3.4 + D, "open")]
         i = next((j for j, q in enumerate(plan) if q[0] >= t), len(plan))
         if i in (0, len(plan)):
             faces.grip(x, "open")
@@ -260,41 +305,35 @@ def shot10(st):
             a, b = plan[i - 1], plan[i]
             faces.grip(x, a[1], other=b[1], mix=sm(t, a[0], b[0]))
         bpy.context.view_layer.update()
-        u = min(max((t - .8) / 1.3, 0), 1)
-        p = c0.lerp(palm(), u * u)                                 # 先貼著看，再越掉越快
-        if t < .8:
-            p = c0 + Vector((0, 0, 0))
-        ang = (math.pi * 2.42 * u ** 1.3 + math.pi / 2) % math.pi - math.pi / 2        # 兩面都是亮面
-        spin = Matrix.Rotation(ang, 4, "X")
-        near = min(max(.10 + .9 * sm(t, .8, 2.1), .1), 1)                              # 鏡頭貼近時光暈跟著縮小
+        p, left = coin(t)
+        R = Matrix.Rotation(math.radians(left), 4, axis) @ lay
+        near = .10 + .38 * sm(t, .9, LAND) + .25 * math.exp(-((t - LAND - .05) / .10) ** 2)
         for o in parts:
-            r = spin if "glow" not in o.name else Matrix.Scale(near, 4)
+            r = Matrix.Scale(near, 4) if "glow" in o.name else R
             o.matrix_world = Matrix.Translation(p) @ r @ Matrix.Translation(-c0)
-            o.hide_render = t >= 2.66
-        st.coin = p
+            o.hide_render = t >= 2.76 + D
     st.extra.append(run)
     F = s3.folk
     a, b = h.x - 1.75, h.x - .75
-    st.pose(cap, 0, lambda: F(cap, a, 1.1, False, .84, lean=3)); st.pose(cap, 1.8, lambda: F(cap, a, 1.1, False, .84, lean=-3)); st.pose(cap, 3.0, lambda: F(cap, a, 1.1, False, .84, lean=4)); st.hold(cap, 4.0)
-    st.pose(cap, 4.6, lambda: F(cap, a, 1.1, True, .84, lean=4)); st.hold(cap, 5.1)
-    st.pose(cap, 5.5, lambda: F(cap, a, 1.1, True, .84, lean=-4, hand=(1.0, 1.0))); st.pose(cap, 6.1, lambda: F(cap, a, 1.1, True, .84, lean=0))
-    st.pose(lady, 0, lambda: F(lady, b, 2.4, False, .80, lean=-3)); st.pose(lady, 2.2, lambda: F(lady, b, 2.4, False, .80, lean=4)); st.hold(lady, 4.3)
-    st.pose(lady, 5.0, lambda: F(lady, b, 2.4, True, .80, lean=5))
-    st.talk(cap, (0, 3.8), (5.1, 6.2)); st.talk(lady, (.6, 1.8), (2.6, 4.2))
+    st.pose(cap, 0, lambda: F(cap, a, 1.1, False, .84, lean=3)); st.pose(cap, 1.8, lambda: F(cap, a, 1.1, False, .84, lean=-3)); st.pose(cap, 3.4, lambda: F(cap, a, 1.1, False, .84, lean=4)); st.hold(cap, 4.0 + D)
+    st.pose(cap, 4.6 + D, lambda: F(cap, a, 1.1, True, .84, lean=4)); st.hold(cap, 5.1 + D)
+    st.pose(cap, 5.5 + D, lambda: F(cap, a, 1.1, True, .84, lean=-4, hand=(1.0, 1.0))); st.pose(cap, 6.1 + D, lambda: F(cap, a, 1.1, True, .84, lean=0))
+    st.pose(lady, 0, lambda: F(lady, b, 2.4, False, .80, lean=-3)); st.pose(lady, 2.4, lambda: F(lady, b, 2.4, False, .80, lean=4)); st.hold(lady, 4.3 + D)
+    st.pose(lady, 5.0 + D, lambda: F(lady, b, 2.4, True, .80, lean=5))
+    st.talk(cap, (0, 3.8 + D), (5.1 + D, 6.2 + D)); st.talk(lady, (.6, 1.8), (2.6, 4.2 + D))
     s3.candle(-2.5, -.6)
     c = h + Vector((-.15, 0, .42))
-    drop = lambda t: c0.lerp(h + Vector((-.10, -.22, .13)), min(max((t - .8) / 1.3, 0), 1) ** 2)
-    for t, dist in ((0, .50), (.8, .60), (1.2, 1.15), (1.6, 2.3)):  # 跟著硬幣往下，同時往後退：大變小
-        q = drop(t)
-        st.look(t, q + Vector((-.02 - .05 * dist, -dist, -.02)), q, 50, 0)
-    st.look(2.1, h + Vector((-.45, -4.3, -.2)), c - Vector((0, 0, .15)), 50, 0, on=h)
-    st.look(3.7, h + Vector((-.2, -4.0, -.2)), c - Vector((.05, 0, 0)), 50, 0, on=h)
-    st.look(4.6, h + Vector((.55, -4.3, .0)), c - Vector((.45, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
-    st.look(6.5, h + Vector((.6, -4.0, .0)), c - Vector((.65, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
+    for t, dist, up in ((0, .46, 0), (.6, .50, 0), (1.2, .80, .05), (1.8, 1.35, .15), (LAND, 2.2, .45), (LAND + .55, 2.35, .50)):
+        q = coin(min(t, LAND - .001))[0]                             # 跟著硬幣往下，同時往後退：大變小
+        st.look(t, q + Vector((-.05 * dist, -dist, up)), q + Vector((0, 0, .06 * dist)), 50, 0)
+    st.look(3.7 + D, h + Vector((-.2, -4.0, -.1)), c - Vector((.05, 0, 0)), 50, 0, on=h)
+    st.look(4.6 + D, h + Vector((.55, -4.3, .0)), c - Vector((.45, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
+    st.look(6.5 + D, h + Vector((.6, -4.0, .0)), c - Vector((.65, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
     at_pose(st, cap, -1)
     k = spot(cap)
-    st.look(7.22, k + Vector((.02, -.30, -.05)), k, 50, 0)
+    st.look(7.22 + D, k + Vector((.02, -.30, -.05)), k, 50, 0)
     st.light = lambda t: Vector((h.x, -6, 6))
+    st.fstop = lambda t: .16 + .5 * sm(t, 1.6, 2.4) * (1 - sm(t, 3.8, 4.8))      # 落手時手指也要清楚
 
 
 def shot3(st):
@@ -545,6 +584,8 @@ def main():
         camera(st.cam, t)
         if getattr(st, "follow", False):
             sc.camera.location.x += st.dx
+        if getattr(st, "fstop", None):
+            sc.camera.data.dof.aperture_fstop = st.fstop(t)
         if getattr(st, "light", None):
             s3.follow(st.light(t))
         bpy.ops.render.render(write_still=True)

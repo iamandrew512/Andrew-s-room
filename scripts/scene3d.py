@@ -586,6 +586,36 @@ def coin3(c, r=.078, glow=True):
     return out
 
 
+def coin_solid(c, r=.078):
+    """有厚度、兩面不同的硬幣（正面星、背面月），翻轉特寫用。以 c 為中心，正面朝 -y。"""
+    c = Vector(c)
+    dark, gold, edge = sb.emis("coin_dark", (.34, .245, .11)), sb.emis("coin_gold", (1.0, .90, .60)), sb.emis("coin_edge", (.72, .54, .26))
+    out, th = [], r * .10
+    circ = lambda q, n=48: [(q * math.cos(math.tau * i / n), q * math.sin(math.tau * i / n)) for i in range(n)]
+
+    def face(sgn, pts, k, mat):
+        out.append(sb.mesh("coin_part", [c + Vector((u * r, sgn * (th + k * r * .012), w * r)) for u, w in pts], [tuple(range(len(pts)))], mat))
+    star = [((.54 if i % 2 == 0 else .2) * math.sin(math.tau * i / 16), (.54 if i % 2 == 0 else .2) * math.cos(math.tau * i / 16)) for i in range(16)]
+    a0 = math.radians(62)
+    moon = [(.5 * math.cos(t), .5 * math.sin(t)) for t in (a0 + (math.tau - 2 * a0) * i / 24 for i in range(25))]
+    x0, y0 = moon[-1]
+    R = math.hypot(x0 - .42, y0)
+    b0 = math.atan2(-y0, x0 - .42)
+    moon += [(.42 + R * math.cos(t), R * math.sin(t)) for t in (-b0 - (math.tau - 2 * b0) * i / 24 for i in range(1, 24))]
+    for sgn, mark in ((-1, star), (1, moon)):
+        for k, (pts, mat) in enumerate(((circ(1), dark), (circ(.90), gold), (circ(.76), dark), (circ(.72), gold), (mark, dark))):
+            face(sgn, pts, k, mat)
+    n = 72                                                       # 側邊的齒紋
+    ring = [c + Vector((r * math.cos(math.tau * i / n), y, r * math.sin(math.tau * i / n))) for y in (-th, th) for i in range(n)]
+    for j, mat in ((0, edge), (1, dark)):
+        out.append(sb.mesh("coin_part", ring, [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(j, n, 2)], mat))
+    for k, a in ((3.2, .6), (7.5, .4)):
+        h = halo(c.x, c.y + .02, c.z, r * k, a)
+        h.name = "coin_glow"
+        out.append(h)
+    return out
+
+
 # ---------------------------------------------------------------- 樹林
 def tree(x, y, h, r, seed, lean=0.0):
     rng = random.Random(seed)
