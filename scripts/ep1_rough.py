@@ -11,7 +11,7 @@ from ep1_script import SHOTS
 
 SRC = f"{ROOT}/renders/voice/旁白_原版.wav"
 D, OUT = f"{ROOT}/build/rough", f"{ROOT}/renders"
-TEMPO, GAP, TAIL, FPS = 1.1, .5, 2.0, 24
+TEMPO, GAP, TAIL, FPS = 1.375, .5, 2.0, 24
 LINES = [t for s in SHOTS for _, t in s]
 # 每句配的畫面：(鏡, 起秒, 迄秒, 是否只是暫代)
 PIC = [(10, .6, 3.0, 0), (10, 3.0, 4.2, 0), (10, 1.8, 3.6, 1), (10, 7.8, 9.4, 1), (10, 3.9, 5.6, 1), (10, 5.6, 7.0, 1), (10, 6.6, 7.6, 1),
