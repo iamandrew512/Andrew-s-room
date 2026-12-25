@@ -556,7 +556,10 @@ def hand_at(rig):
     return rig.matrix_world @ rig.pose.bones["hand.L"].tail
 
 
-def coin3(c, r=.15, glow=True):
+COIN = .078                                             # 照真實比例：直徑約手長的五分之一，靠發光突顯
+
+
+def coin3(c, r=.078, glow=True):
     """硬幣是全片最亮的東西：亮面、深色刻紋、一圈微光。"""
     x, y, z = c
     out = []
@@ -576,9 +579,10 @@ def coin3(c, r=.15, glow=True):
     face(0, -.024, dark, star)
     face(r * .10, -.03, gold)
     if glow:
-        h = halo(x, y + .05, z, r * 3.4, .42)
-        h.name = "coin_glow"
-        out.append(h)
+        for k, a in ((3.2, .85), (7.5, .55), (15, .22)):          # 三層光：核心亮、外圈柔
+            h = halo(x, y + .05, z, r * k, a)
+            h.name = "coin_glow"
+            out.append(h)
     return out
 
 
@@ -761,7 +765,7 @@ def handshot(master_hand, name, other=None, mix=0.0, orbit_deg=0.0):
         tips = [W @ B[f"finger{k}_2.L"].tail for k in (1, 2, 4)]
         c = sum(tips, Vector()) / 3
         out = (c - W @ B["hand.L"].head).normalized()
-        coin3(Vector((c.x + out.x * .07, min(q.y for q in tips) - .05, c.z + out.z * .07)), .15)
+        coin3(Vector((c.x + out.x * .02, min(q.y for q in tips) - .05, c.z + out.z * .02)), COIN)
     candle(-2.5, -.6)
     q = math.radians(orbit_deg)
     d = Vector((-.45, -4.3, -.3))
