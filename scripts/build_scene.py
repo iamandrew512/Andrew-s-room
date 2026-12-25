@@ -52,7 +52,67 @@ def lin(c):
     return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
 
 
-def flat(name, color, edge=None, alpha=1.0):
+def sculpt(nt, emit, color, strength, grain):
+    """不打燈的假立體：左前方柔光 + 月亮側的金色邊光 + 木紋 / 布紋。"""
+    def node(kind, **kw):
+        n = nt.nodes.new(kind)
+        for k, v in kw.items():
+            setattr(n, k, v)
+        return n
+
+    def math_(op, a, b):
+        n = node("ShaderNodeMath", operation=op)
+        for i, v in enumerate((a, b)):
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                nt.links.new(v, n.inputs[i])
+        return n.outputs[0]
+
+    geo = node("ShaderNodeNewGeometry")
+    tc = node("ShaderNodeTexCoord")
+    mp = node("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = grain
+    nz = node("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = 11.0
+    nz.inputs["Detail"].default_value = 4.0
+    nz.inputs["Distortion"].default_value = 1.4
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], nz.inputs["Vector"])
+    bump = node("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.55
+    bump.inputs["Distance"].default_value = 0.07
+    nt.links.new(nz.outputs["Fac"], bump.inputs["Height"])
+
+    def toward(vec, power):
+        d = node("ShaderNodeVectorMath", operation="DOT_PRODUCT")
+        nt.links.new(bump.outputs["Normal"], d.inputs[0])
+        d.inputs[1].default_value = Vector(vec).normalized()
+        return math_("POWER", math_("MAXIMUM", d.outputs["Value"], 0.0), power)
+
+    key = toward((-0.75, -0.55, 0.45), 1.6)                      # 左前上方
+    sides = math_("ADD", toward((-1.0, 0.15, 0.25), 3.0), toward((0.95, 0.15, 0.35), 3.0))
+    tex = math_("ADD", math_("MULTIPLY", math_("SUBTRACT", nz.outputs["Fac"], 0.5), 2.4), 1.0)
+    key = math_("MULTIPLY", math_("MULTIPLY", key, tex), strength)
+    rim = math_("MULTIPLY", math_("MINIMUM", sides, 1.0), strength)
+
+    def mix(fac, a, b):
+        n = node("ShaderNodeMix", data_type="RGBA")
+        n.clamp_factor = True
+        nt.links.new(fac, n.inputs["Factor"])
+        if isinstance(a, tuple):
+            n.inputs["A"].default_value = (*lin(a), 1)
+        else:
+            nt.links.new(a, n.inputs["A"])
+        n.inputs["B"].default_value = (*lin(b), 1)
+        return n.outputs["Result"]
+
+    col = mix(math_("MULTIPLY", key, 0.62), color, (0.30, 0.215, 0.11))
+    col = mix(math_("MULTIPLY", rim, 0.80), col, (0.56, 0.44, 0.235))
+    nt.links.new(col, emit.inputs["Color"])
+
+
+def flat(name, color, edge=None, alpha=1.0, form=0.0, grain=(1.0, 1.0, 0.14)):
     """平塗色塊；edge 給邊緣一點透光，保留 3D 的體積感；alpha<1 是薄紗。"""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -70,6 +130,8 @@ def flat(name, color, edge=None, alpha=1.0):
         mix.inputs["B"].default_value = (*lin(edge), 1)
         nt.links.new(lw.outputs["Facing"], mix.inputs["Factor"])
         nt.links.new(mix.outputs["Result"], e.inputs["Color"])
+    if form:
+        sculpt(nt, e, color, form, grain)
     if alpha < 1:
         tr = nt.nodes.new("ShaderNodeBsdfTransparent")
         ms = nt.nodes.new("ShaderNodeMixShader")
@@ -83,13 +145,14 @@ def flat(name, color, edge=None, alpha=1.0):
 
 
 INK = (0.055, 0.042, 0.022)
-WOOD = flat("ink", INK, edge=(0.22, 0.17, 0.09))
-WOOD_D = flat("ink_deep", (0.045, 0.034, 0.018), edge=(0.17, 0.13, 0.07))
-CLOTH = flat("cloth", INK, alpha=0.95)
-CLOTH_R = flat("cloth_sheer", (0.085, 0.064, 0.032), alpha=0.72)
+WOOD = flat("ink", INK, form=1.0)
+WOOD_D = flat("ink_deep", (0.045, 0.034, 0.018), form=0.8)
+CLOTH = flat("cloth", INK, alpha=0.96, form=0.75, grain=(1.6, 1.6, 0.5))
+CLOTH_R = flat("cloth_sheer", (0.085, 0.064, 0.032), alpha=0.80, form=0.8, grain=(2.0, 2.0, 0.6))
 VEIL = flat("veil", (0.09, 0.068, 0.034), alpha=0.62)
 HAT = WOOD
-HEAD_M = flat("head_ink", INK)
+HEAD_M = flat("head_ink", INK, form=1.0)
+AUD = flat("audience", (0.045, 0.034, 0.018), form=0.55)
 GROUND = flat("ground", (0.050, 0.038, 0.020))
 
 
@@ -183,7 +246,7 @@ def carved_head(name, center, h, facing, mat, hair=True, mouth_open=0.0, sub=6, 
             k += 0.11 * g(d, V(0.72, 0.55 * sgn, -0.14), 0.17)   # 顴骨
             k -= 0.13 * g(d, V(0.70, 0.45 * sgn, -0.44), 0.2)    # 凹頰
             ear = (d - V(-0.05, sgn, 0.0)).length
-            k += 0.20 * math.exp(-((ear - 0.17) / 0.055) ** 2)   # 耳輪
+            k += 0.11 * math.exp(-((ear - 0.17) / 0.06) ** 2)   # 耳輪
         k += 0.30 * g(d, V(1, 0, 0.02), 0.10) + 0.55 * g(d, V(1, 0, -0.16), 0.13)  # 鼻
         k -= 0.14 * g(d, V(0.9, 0, -0.44), 0.11) * (1 + mouth_open * 1.6)          # 嘴縫
         k += 0.08 * (g(d, V(0.93, 0, -0.35), 0.11) + g(d, V(0.9, 0, -0.52), 0.11))  # 唇
@@ -597,24 +660,24 @@ def spectator(i, px, py, hpx, depth, turn, open_mouth):
     k = (CAM_D + depth) / CAM_D
     h = R(hpx) * k
     face = Vector((turn, 0.05, 0.30))
-    carved_head(f"aud{i}_head", c, h, face, HEAD_M, mouth_open=open_mouth)
+    carved_head(f"aud{i}_head", c, h, face, AUD, mouth_open=open_mouth)
     brow = c + Vector((turn * h * 0.30, 0, h * 0.02))
     tube(f"aud{i}_nose", [brow, brow + Vector((turn * h * 0.16, 0, -h * 0.07)), brow + Vector((turn * h * 0.24, 0, -h * 0.17))],
-         [h * 0.07, h * 0.045, h * 0.008], WOOD_D)
+         [h * 0.07, h * 0.045, h * 0.008], AUD)
     for n in range(16):   # 刻出來的髮束，讓輪廓有木雕感
         a = math.radians(55 + n * 11 + random.uniform(-4, 4))
         root_p = c + Vector((turn * math.cos(a) * h * 0.30, random.uniform(-.1, .1), math.sin(a) * h * 0.40))
         out = Vector((turn * math.cos(a + 0.5), 0, math.sin(a + 0.5)))
         tube(f"aud{i}_lock{n}", [root_p, root_p + out * h * 0.11, root_p + out * h * 0.17 + Vector((-turn * h * 0.07, 0, -h * 0.02))],
-             [h * 0.05, h * 0.028, h * 0.003], WOOD_D, seg=5)
+             [h * 0.05, h * 0.028, h * 0.003], AUD, seg=5)
     base = c + Vector((-0.05 * turn, -0.02, -h * 0.34))
-    limb(f"aud{i}_neck", base + Vector((-0.14 * turn, -0.05, -h * 0.75)), base, h * 0.14, h * 0.11, h * 0.13, WOOD_D)
+    limb(f"aud{i}_neck", base + Vector((-0.14 * turn, -0.05, -h * 0.75)), base, h * 0.14, h * 0.11, h * 0.13, AUD)
     for n in range(3):   # 脖子的車削環
         z = base.z - h * (0.16 + 0.2 * n)
         tube(f"aud{i}_ring{n}", [Vector((base.x - 0.03 * turn * n, base.y, z)), Vector((base.x - 0.03 * turn * n, base.y, z - h * 0.05))],
-             [h * 0.165, h * 0.165], WOOD, seg=24)
+             [h * 0.165, h * 0.165], AUD, seg=24)
     sh = base + Vector((-0.16 * turn, -0.05, -h * 0.95))
-    ball(f"aud{i}_torso", sh + Vector((0, 0, -h * 0.55)), 1.0, CLOTH, (h * 0.95, h * 0.5, h * 0.72), sub=5)
+    ball(f"aud{i}_torso", sh + Vector((0, 0, -h * 0.55)), 1.0, AUD, (h * 0.95, h * 0.5, h * 0.72), sub=5)
     ragged_shell(f"aud{i}_shawl", [(sh + Vector((0, 0, h * 0.24)), h * 0.18, h * 0.16),
                                    (sh + Vector((0, 0, -h * 0.08)), h * 0.72, h * 0.45),
                                    (sh + Vector((0, 0, -h * 0.5)), h * 1.05, h * 0.62)],
