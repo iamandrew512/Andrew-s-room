@@ -347,8 +347,9 @@ def shot10(st):
     st.pose(cap, 0, C(1, -5, -.30)); st.pose(cap, 2.0, C(1, -8, -.42)); st.hold(cap, 3.85)
     st.pose(cap, 4.55, C(0, 5, .30)); st.hold(cap, 4.85)              # 放下酒杯
     st.pose(cap, 5.10, C(0, -4, -.02)); st.pose(cap, 5.45, C(0, -1, .06)); st.hold(cap, 5.7)          # 「哦？」頭一抬，注意到了
-    st.pose(cap, 6.3, C(0, 2, .20)); st.pose(cap, 6.9, C(0, 0, .10))
-    L = lambda up, lean, nod=0.0: (lambda: sip(lady, a - 1.15, 2.6, True, .80, up, lean, nod))
+    for t, nod in ((5.98, .78), (6.24, .06), (6.48, .55), (6.76, .10)):      # 「喔，還不錯啊」：點兩下頭
+        st.pose(cap, t, C(0, 1, nod))
+    L = lambda up, lean, nod=0.0: (lambda: sip(lady, a - 2.35, 4.6, True, .78, up, lean, nod))
     st.pose(lady, 0, L(0, 3)); st.pose(lady, 1.6, L(0, -3)); st.pose(lady, 3.2, L(0, 4)); st.hold(lady, 4.9); st.pose(lady, 5.4, L(0, -3))
     cup(cap, True, (3.85, 4.5), "tankard")
     st.talk(cap, (5.75, 6.9)); st.talk(lady, (.3, 1.8), (2.4, 4.9))
@@ -359,8 +360,8 @@ def shot10(st):
         q = coin(min(t, LAND - .001))[0]                             # 跟著硬幣往下，同時往後退：大變小
         st.look(t, q + Vector((-.05 * dist, -dist, up)), q + Vector((0, 0, .06 * dist)), 50, 0)
     st.look(3.35, h + Vector((-.25, -3.5, .1)), c - Vector((.03, 0, .12)), 50, 0, on=h)
-    st.look(4.35, h + Vector((.45, -4.3, .0)), c - Vector((.50, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
-    st.look(6.9, h + Vector((.5, -3.9, .0)), c - Vector((.72, 0, 0)), 50, 1, on=(a, 1.1, 6.5))
+    st.look(4.35, h + Vector((.15, -5.3, .1)), c - Vector((.74, 0, .10)), 50, 1, on=(a, 1.1, 6.5))
+    st.look(6.9, h + Vector((.10, -4.9, .1)), c - Vector((.80, 0, .10)), 50, 1, on=(a, 1.1, 6.5))
     at_pose(st, cap, -1)
     k = spot(cap)
     st.look(7.6, k + Vector((.02, -.30, -.05)), k, 50, 0)
