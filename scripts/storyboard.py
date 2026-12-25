@@ -168,7 +168,7 @@ def make_apprentice(rig):
     bpy.context.scene.collection.objects.link(head)
     c = P(622, 726)
     head.data.transform(Matrix.Translation(c) @ Matrix.Diagonal((1.06, 1.1, 1.1, 1)) @ Matrix.Translation(-c))
-    drop(new, "head_m", "tophat", "hatband", "cape", "collar", "goatee", "tail", "hair", "veil", "chin", "nose", "lapel")
+    drop(new, "cut", "head_m", "tophat", "hatband", "cape", "collar", "goatee", "tail", "hair", "veil", "chin", "nose", "lapel")
     attach(head, new, "head")
     ink, deep, cloth = M_("ink"), M_("ink_deep"), M_("cloth")
 
@@ -273,6 +273,9 @@ def load():
     remove([o for o in bpy.data.objects if o.type == "EMPTY" and o.name.startswith("card")])
     remove([o for o in bpy.data.objects if o.name.startswith("veil")])
     bpy.context.view_layer.update()
+    rig = bpy.data.objects["magician_rig"]
+    cutwork(rig)
+    bpy.context.view_layer.update()
     TEMPLATES.clear()
     TEMPLATE_M.clear()
     lib = bpy.data.collections.new("lib")           # 不連到場景，只當範本
@@ -283,7 +286,6 @@ def load():
             TEMPLATE_M[o.name] = o.matrix_world.copy()
             lib.objects.link(o)
             bpy.context.scene.collection.objects.unlink(o)
-    rig = bpy.data.objects["magician_rig"]
     return rig, make_apprentice(rig)
 
 
@@ -296,6 +298,36 @@ def noise2(h, w, seed, cells=6):
         acc += (np.asarray(im, np.float32) / 255 - 0.5) * amp
         amp *= 0.55
     return acc
+
+
+X0, X1, Y0, Y1 = -1900, 2980, -1500, 3300      # 背景實際畫的範圍，鏡頭繞動也不露邊
+
+
+def wide_grid():
+    h, w = 1200, 1220
+    return (np.linspace(X0, X1, w, dtype=np.float32)[None, :].repeat(h, 0),
+            np.linspace(Y0, Y1, h, dtype=np.float32)[:, None].repeat(w, 1))
+
+
+def noise_w(seed, cells=18):
+    rng = np.random.default_rng(seed)
+    acc, amp = np.zeros((1200, 1220), np.float32), 1.0
+    for c in (cells, cells * 2, cells * 4, cells * 8):
+        im = Image.fromarray((rng.random((c, c)) * 255).astype(np.uint8)).resize((1220, 1200), Image.BICUBIC)
+        acc += (np.asarray(im, np.float32) / 255 - 0.5) * amp
+        amp *= 0.55
+    return acc
+
+
+def paint(name, d, stops, cols, shade, depth, extra=None):
+    img = np.stack([np.interp(d, stops, [c[i] for c in cols]) for i in range(3)], 2).astype(np.float32)
+    img *= shade[..., None]
+    if extra is not None:
+        k, col = extra
+        img = img * (1 - k[..., None]) + np.array(col, np.float32) * k[..., None]
+    rgba = np.ones((*d.shape, 4), np.float32)
+    rgba[..., :3] = np.clip(img, 0, 1)
+    plane_image(name, rgba, X0, Y0, X1, Y1, depth)
 
 
 def plane_image(name, rgba, x0, y0, x1, y1, depth):
@@ -321,22 +353,7 @@ def plane_image(name, rgba, x0, y0, x1, y1, depth):
     uv = o.data.uv_layers.new(name="UVMap")
     for loop, c in zip(uv.data, [(0, 0), (1, 0), (1, 1), (0, 1)]):
         loop.uv = c
-    if depth > 5:
-        widen(o, 3.0)
     return o
-
-
-def widen(o, k):
-    """背景牆往外延伸（邊緣顏色拉出去），鏡頭繞動時不露黑邊。"""
-    vs = o.data.vertices
-    mid = (vs[0].co + vs[2].co) / 2
-    for v in vs:
-        v.co = mid + (v.co - mid) * k
-    for loop in o.data.uv_layers[0].data:
-        loop.uv = (0.5 + (loop.uv[0] - 0.5) * k, 0.5 + (loop.uv[1] - 0.5) * k)
-    for n in o.data.materials[0].node_tree.nodes:
-        if n.type == "TEX_IMAGE":
-            n.extension = "EXTEND"
 
 
 def tavern(gx=540, gy=980, window=True, warm=1.0, props=True, shelves=True):
@@ -344,27 +361,28 @@ def tavern(gx=540, gy=980, window=True, warm=1.0, props=True, shelves=True):
     for o in list(bpy.context.scene.collection.objects):
         if o.name.startswith(("tree", "woods", "t_", "grass", "ground", "backdrop")):
             bpy.data.objects.remove(o)
-    w, h = 675, 1200
-    X = np.linspace(-270, 1350, w, dtype=np.float32)[None, :].repeat(h, 0)
-    Y = np.linspace(-480, 2400, h, dtype=np.float32)[:, None].repeat(w, 1)
-    d = np.hypot(X - gx, (Y - gy) * 0.8) + noise2(h, w, 1) * 170
+    X, Y = wide_grid()
+    d = np.hypot(X - gx, (Y - gy) * 0.8) + noise_w(1) * 170
     stops = [0, 360, 650, 950, 1250, 1700]
     cols = [(0.90, 0.82, 0.56), (0.76, 0.63, 0.38), (0.53, 0.41, 0.22), (0.33, 0.25, 0.13), (0.19, 0.14, 0.075),
             (0.09, 0.066, 0.036)]
-    img = np.stack([np.interp(d, stops, [c[i] for c in cols]) for i in range(3)], 2).astype(np.float32)
     plank = (np.abs(((X + 40) % 150) - 75) > 72).astype(np.float32)
-    img *= (1 - plank * 0.05 + noise2(h, w, 2) * 0.34 + noise2(h, w, 3, 30) * 0.12)[..., None]
-    img[..., 2] *= 2 - warm
-    rgba = np.ones((h, w, 4), np.float32)
-    rgba[..., :3] = np.clip(img, 0, 1)
-    plane_image("wall", rgba, -270, -480, 1350, 2400, 9.0)
+    paint("wall", d, stops, cols, 1 - plank * 0.05 + noise_w(2) * 0.34 + noise_w(3, 90) * 0.12, 9.0)
     ink, far = M_("ground"), emis("wall_far", (0.16, 0.125, 0.065), 0.6)
     if window:
         arch = [(120 + 105 * math.cos(a), 640 - 105 * math.sin(a)) for a in np.linspace(0, math.pi, 24)]
         frame = arch + [(15, 930), (225, 930)]
         line(frame + [frame[0]], [13] * (len(frame) + 1), 8.0, far)
-        line([(120, 535), (120, 930)], (8, 8), 8.0, far)
-        line([(15, 730), (225, 730)], (8, 8), 8.0, far)
+        for k in range(-2, 5):                              # 菱格窗花
+            for sg in (1, -1):
+                seg = []
+                for y in range(545, 931, 12):
+                    x = 120 + sg * ((y - 545) * .55 - k * 70)
+                    half = 98 if y > 640 else math.sqrt(max(98 ** 2 - (640 - y) ** 2, 0))
+                    if abs(x - 120) < half:
+                        seg.append((x, y))
+                if len(seg) > 2:
+                    line([seg[0], seg[-1]], (4, 4), 8.0, far)
     random.seed(3)
     for y in ((610, 770) if shelves else ()):               # 酒架
         box(820, y, 1100, y + 16, 8.0, far)
@@ -426,20 +444,15 @@ def echo(src, px, py, scale=1.9, depth=6.5, alpha=0.20, name="echo"):
 
 def void(cx, cy, tone=1.0, seed=8):
     """抽象背景：一圈舞台光，外面沉進黑色。"""
-    w, h = 540, 960
-    X = np.linspace(-270, 1350, w, dtype=np.float32)[None, :].repeat(h, 0)
-    Y = np.linspace(-480, 2400, h, dtype=np.float32)[:, None].repeat(w, 1)
-    d = np.hypot(X - cx, Y - cy) + noise2(h, w, seed) * 220
-    stops = [0, 250, 450, 700, 1100]
-    cols = [(0.93, 0.85, 0.60), (0.72, 0.58, 0.33), (0.36, 0.27, 0.14), (0.13, 0.095, 0.05), (0.05, 0.037, 0.02)]
-    img = np.stack([np.interp(d, stops, [c[i] * tone for c in cols]) for i in range(3)], 2).astype(np.float32)
-    img *= (1 + noise2(h, w, seed + 1, 20) * 0.22)[..., None]
-    rgba = np.ones((h, w, 4), np.float32)
-    rgba[..., :3] = np.clip(img, 0, 1)
     for o in list(bpy.context.scene.collection.objects):
         if o.name.startswith(("tree", "woods", "t_", "grass", "ground", "backdrop", "wall")):
             bpy.data.objects.remove(o)
-    plane_image("void", rgba, -270, -480, 1350, 2400, 9.0)
+    X, Y = wide_grid()
+    d = np.hypot(X - cx, Y - cy) + noise_w(seed) * 220
+    paint("void", d, [0, 330, 600, 900, 1400],
+          [(0.93 * tone, 0.85 * tone, 0.60 * tone), (0.76, 0.62, 0.36), (0.46, 0.35, 0.19), (0.20, 0.15, 0.08),
+           (0.07, 0.052, 0.028)], 1 + noise_w(seed + 1, 60) * 0.3, 9.0)
+    veil_cloth(150, -260, 330, 1500, 4.0, seed)
 
 
 def cyl(px, py_bottom, height, radius, depth, mat, seg=28):
@@ -491,22 +504,99 @@ def table(top=1340, depth=-1.0):
         slab("seam", x, x + 0.03, y0 + 0.2, y0 + 0.25, -5, z - 0.3, emis("seam", (0.085, 0.065, 0.034)))
 
 
+def twig(px, py, ang, length, width, depth, levels, mat, name, pivot):
+    """扭曲的枝條，末端帶葉。"""
+    pts, a = [(px, py)], ang
+    for _ in range(4):
+        a += random.uniform(-0.45, 0.45)
+        px, py = px + math.cos(a) * length / 4, py + math.sin(a) * length / 4
+        pts.append((px, py))
+    o = line(pts, [width * (1 - 0.18 * i) for i in range(5)], depth, mat, name)
+    o["pivot"] = pivot
+    if levels:
+        for _ in range(3):
+            i = random.choice((2, 3, 4))
+            twig(*pts[i], a + random.choice((-1, 1)) * random.uniform(0.4, 1.0), length * 0.62, width * 0.5, depth,
+                 levels - 1, mat, name, pivot)
+    else:
+        for i in (1, 2, 3, 4):
+            x, y = pts[i]
+            b = a + random.choice((-1, 1)) * random.uniform(0.5, 1.2)
+            L, w = random.uniform(30, 52), random.uniform(7, 12)
+            c, sn = math.cos(b), math.sin(b)
+            leaf = [(0, 0), (L * .35, w), (L * .7, w * .7), (L, 0), (L * .7, -w * .7), (L * .35, -w)]
+            q = poly([(x + u * c - v * sn, y + u * sn + v * c) for u, v in leaf], depth - .01, mat, name)
+            q["pivot"] = pivot
+
+
+def branches(corners, depth=-5.5, seed=31):
+    """前景的枯枝剪影：corners = [(起點x, 起點y, 角度deg, 長度)]，會隨風微微擺動。"""
+    random.seed(seed)
+    for k, (x, y, deg, length) in enumerate(corners):
+        twig(x, y, math.radians(deg), length, 17, depth - k * .3, 2, M_("ground"), f"sway{k}", tuple(P(x, y, depth)))
+
+
+def veil_cloth(x0, y0, width, height, depth, seed=1, alpha=0.30):
+    """半透明薄紗，由上垂下，下緣破碎。"""
+    random.seed(seed)
+    nu, nv = 26, 30
+    ph = random.uniform(0, 6)
+    verts, faces = [], []
+    ragged = [random.uniform(0, 130) for _ in range(nu + 1)]
+    for j in range(nv + 1):
+        v = j / nv
+        for i in range(nu + 1):
+            u = i / nu
+            x = x0 + u * width * (0.75 + 0.5 * v) + 26 * math.sin(v * 5 + ph) * v
+            y = y0 + v * (height - ragged[i])
+            verts.append(P(x, y, depth + 0.35 * math.sin(u * 17 + v * 2)))
+    for j in range(nv):
+        for i in range(nu):
+            a = j * (nu + 1) + i
+            faces.append((a, a + 1, a + nu + 2, a + nu + 1))
+    o = mesh("swayveil", verts, faces, emis(f"gauze{alpha}", (0.20, 0.15, 0.075), alpha))
+    o["pivot"] = tuple(P(x0 + width / 2, y0, depth))
+
+
+def diamond(cx, cy, r, y, mat, name):
+    return mesh(name, [Vector((cx, y, cy + r * 1.7)), Vector((cx + r, y, cy)), Vector((cx, y, cy - r * 1.7)),
+                       Vector((cx - r, y, cy))], [(0, 1, 2, 3)], mat)
+
+
+def cutwork(rig):
+    """老達披肩與朋友披肩上的鏤空刻紋（像紙雕透光）。"""
+    glow = emis("cutwork", (0.62, 0.49, 0.27))
+    for row, (py, n, r) in enumerate(((962, 7, .035), (925, 6, .022))):
+        for i in range(n):
+            f = i / (n - 1) * 2 - 1
+            c = P(655 + f * 78, py + abs(f) * 14)
+            for y in (-0.98, 0.98):
+                attach(diamond(c.x, c.z, r, y * (1 - .25 * abs(f)), glow, "cut"), rig, "chest")
+    for i, ((sx, sy, sd), hpx) in enumerate(AUD_SRC):
+        c, h = P(sx, sy, sd), R(hpx, sd)
+        for k in range(9):
+            f = k / 8 * 2 - 1
+            for tag, side in (("f", -1), ("b", 1)):
+                y = c.y + side * h * 0.70 * math.sqrt(1 - 0.55 * f * f)
+                diamond(c.x + f * h * 0.72, c.z - h * (1.62 - 0.10 * abs(f)), h * (.035 if k % 2 else .022), y, glow,
+                        f"aud{i}_cut{k}{tag}")
+
+
 def foreground():
-    """靠近鏡頭的柱子、吊繩與椅背，鏡頭一動就有遠近感。"""
-    ink = M_("ground")
-    line([(-360, -200), (-345, 2300)], (55, 62), -5.0, ink)
-    line([(1440, -200), (1425, 2300)], (55, 62), -4.0, ink)
-    line([(1010, -100), (1015, 330)], (5, 5), -6.0, ink)
-    disc(1015, 370, 48, -6.0, ink)
-    for x in (-40, 90):
-        line([(x, 1620), (x + 6, 2300)], (20, 22), -6.0, ink)
-    line([(-60, 1640), (110, 1640)], (24, 24), -6.0, ink)
+    """靠近鏡頭的枯枝與薄紗，鏡頭一動就有遠近感。"""
+    branches([(-170, 90, 24, 430), (1250, 150, 172, 330)])
+    veil_cloth(-190, -250, 330, 1250, 3.4, 5)
+    veil_cloth(930, -250, 300, 1000, 4.2, 9, 0.24)
 
 
 def coin(px, py, r, depth):
+    """零件都以 coin 開頭命名，動畫才找得到它、讓它消失。"""
+    before = set(bpy.data.objects.keys())
     disc(px, py, r, depth, emis("coin_rim", (0.42, 0.31, 0.12)))
     disc(px, py, r * .84, depth - .02, emis("coin", (0.96, 0.83, 0.45)))
     disc(px, py, r * .5, depth - .04, emis("coin_in", (0.78, 0.62, 0.28)))
+    for i, k in enumerate(sorted(set(bpy.data.objects.keys()) - before)):
+        bpy.data.objects[k].name = f"coin_part{i}"
 
 
 def big_hand(master, fist=False, ox=0.0, oy=0.0, s=1.0, depth=-2.0):
@@ -532,27 +622,30 @@ def big_hand(master, fist=False, ox=0.0, oy=0.0, s=1.0, depth=-2.0):
         seg([(1300, 1570), (1070, 1400)], (128, 92), depth - .1, cloth)
         for k in range(6):
             seg([(1080 - k * 8, 1330 + k * 28), (1000 - k * 10, 1300 + k * 30)], (20, 1), depth - .15, cloth)
+    opened = [[(640, 1070), (505, 955), (400, 885), (318, 850)], [(600, 1090), (440, 1030), (320, 985), (228, 978)],
+              [(590, 1125), (430, 1120), (310, 1112), (218, 1128)], [(620, 1160), (500, 1205), (412, 1230), (338, 1262)],
+              [(740, 1120), (715, 975), (670, 885), (648, 798)]]
+    closed = [[(640, 1065), (535, 985), (560, 1075), (640, 1100)], [(605, 1085), (492, 1030), (525, 1118), (612, 1135)],
+              [(592, 1120), (482, 1085), (520, 1165), (610, 1170)], [(615, 1155), (520, 1145), (556, 1212), (640, 1205)],
+              [(740, 1120), (690, 1010), (600, 1015), (540, 1060)]]
     if fist:
-        seg([(790, 1200), (690, 1110), (610, 1050)], (50, 112, 92))
-        for k, (x, y) in enumerate(((520, 960), (575, 915), (640, 890), (705, 890))):
-            seg([(x + 70, y + 110), (x, y), (x - 22, y + 82), (x + 46, y + 130)], (40, 36, 30, 22), depth - .2 - k * .03)
-            knob(x, y, 40, depth - .3)
-        seg([(770, 1150), (640, 1130), (540, 1075)], (44, 36, 20), depth - .45)
-        return
-    seg([(790, 1200), (690, 1140), (590, 1105)], (48, 104, 86))
-    fingers = [[(640, 1070), (505, 955), (400, 885), (318, 850)], [(600, 1090), (440, 1030), (320, 985), (228, 978)],
-               [(590, 1125), (430, 1120), (310, 1112), (218, 1128)], [(620, 1160), (500, 1205), (412, 1230), (338, 1262)],
-               [(740, 1120), (715, 975), (670, 885), (648, 798)]]
-    for f, ch in enumerate(fingers):
+        seg([(790, 1200), (700, 1140), (610, 1110)], (48, 100, 82))
+    else:
+        seg([(790, 1200), (690, 1140), (590, 1105)], (48, 104, 86))
+    for f, ch in enumerate(closed if fist else opened):
+        front = 0.75 if fist else 0.0
         for k in range(3):
+            d = depth - .05 * f - front * (k + 1) / 3
             seg([ch[k], ((ch[k][0] + ch[k + 1][0]) / 2, (ch[k][1] + ch[k + 1][1]) / 2), ch[k + 1]],
-                (31 - k * 6, 24 - k * 5, 22 - k * 5), depth - .05 * f)
-            knob(*ch[k], 36 - k * 7, depth - .05 * f)
+                (31 - k * 6, 24 - k * 5, 22 - k * 5), d)
+            knob(*ch[k], 36 - k * 7, d)
 
 
 def fog(y, height, alpha, depth, seed):
     w, h = 540, 160
-    a = np.clip(noise2(h, w, seed, 5) * 1.3 + 0.55, 0, 1) * np.sin(np.linspace(0, math.pi, h))[:, None] ** 1.5
+    rng = np.random.default_rng(seed)
+    soft = Image.fromarray((rng.random((3, 9)) * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)
+    a = np.clip(np.asarray(soft, np.float32) / 255 * 0.8 + 0.25, 0, 1) * np.sin(np.linspace(0, math.pi, h))[:, None] ** 1.5
     rgba = np.zeros((h, w, 4), np.float32)
     rgba[..., :3] = (0.78, 0.69, 0.47)
     rgba[..., 3] = a * alpha
@@ -649,8 +742,7 @@ def shot2():
     friend(0, 150, 1420, 210, depth=2.5, face_right=POSE == 1, look=8)
     friend(1, 420, 1500, 190, depth=3.0, face_right=POSE == 1, look=14)
     big_hand(master=False, oy=-20, fist=not POSE)
-    if not POSE:
-        coin(585, 965, 70, -3.0)
+    coin(655, 1108, 50, -2.75)
     save(write(render("s2"), [("「欸，你看！」", 96, 540, 330, CREAM), ("？", 70, 300, 1240, DIM)]
                + subs("大家才剛轉頭，硬幣就不見了。", y=1600)), "2_欸你看")
 
@@ -668,7 +760,7 @@ def shot3():
     friend(0, 60, 1100, 185, lean=-4)
     friend(1, 215, 1035, 165, depth=1.2, face_right=not POSE, lean=-3)
     friend(2, 345, 1105, 180, face_right=not POSE, lean=2, look=-4)
-    echo(xc, 420, 1100, scale=2.3, alpha=0.15)
+    echo(xc, 470, 1190, scale=1.8, alpha=0.15)
     table()
     candle(250, 1345)
     mug(110, 1350)
@@ -698,7 +790,7 @@ def shot4():
     friend(0, 120, 1105, 180, lean=6 if POSE else -6)
     friend(1, 300, 1040, 160, depth=1.4, face_right=not POSE, lean=-6)
     friend(2, 835, 1140, 170, depth=0.2, face_right=False, lean=4)
-    echo(master, 560, 1050, scale=2.0, alpha=0.17)
+    echo(master, 700, 1090, scale=1.75, alpha=0.17)
     table()
     candle(300, 1345)
     mug(120, 1348)
@@ -718,7 +810,7 @@ def shot5():
     friend(0, 165 - 70 * (1 - POSE), 1140, 215, depth=-0.2, lean=-19 * POSE)
     friend(1, 320 - 60 * (1 - POSE), 1015, 165, depth=1.5, lean=-12 * POSE, look=-6)
     friend(2, 815 + 70 * (1 - POSE), 1125, 200, depth=0.1, face_right=False, lean=18 * POSE)
-    echo(master, 500, 1000, scale=2.2, alpha=0.18)
+    echo(master, 760, 1230, scale=1.6, alpha=0.18)
     table()
     candle(470, 1345, s=1.15)
     mug(100, 1352 - 50 * (1 - POSE))
@@ -733,19 +825,14 @@ def shot6():
     master, xc = load()
     remove([*xc.children, xc, *master.children, master])
     void(520, 960, tone=1.0, seed=14)
-    if not POSE:
-        big_hand(master=True, fist=True)
-        coin(585, 985, 70, -3.0)
-        words = [("① 握進手裡", 52, 540, 1360, CREAM)]
-    else:
-        big_hand(master=True, oy=-20)
-        words = [("② 打開，空的", 52, 540, 1360, CREAM)]
-    save(write(render("s6"), words + subs("硬幣握進手裡。打開，不見了。", y=1520)), "6_不見了")
+    big_hand(master=True, oy=-20, fist=not POSE)
+    coin(655, 1108, 50, -2.75)
+    save(write(render("s6"), subs("硬幣握進手裡。打開，不見了。", y=1520)), "6_不見了")
 
 
 def shot7():
     master, xc = load()
-    tavern(520, 940, warm=1.04, window=not POSE, shelves=not POSE, props=not POSE)
+    tavern(520, 940)
     stand(master, 630, 1370, 0.84, 0.8)
     arm(master, "L", (525, 1195), (430, 1135), (390, 1120))
     arm(master, "R", (720, 1225), (610, 1300), (570, 1305))
@@ -755,17 +842,19 @@ def shot7():
     arm(xc, "R", (1030, 1250), (970, 1340))
     if POSE:
         friend(0, 130, 1095, 190, lean=26, look=-10)
-        friend_arm((85, 1270), (40, 1080), (150, 895))
-        friend_arm((190, 1270), (300, 1100), (260, 925))
         friend(1, 350, 970, 165, depth=1.4, face_right=False, lean=-20, look=12)
-        friend_arm((300, 1120), (230, 960), (285, 790), 1.0)
         friend(2, 830, 1085, 170, depth=0.3, face_right=False, lean=-24, look=8)
-        friend_arm((880, 1250), (980, 1080), (905, 880), 0.15)
+        arms = [((85, 1270), (40, 1080), (150, 895)), ((190, 1270), (300, 1100), (260, 925)),
+                ((300, 1150), (230, 960), (285, 790)), ((880, 1250), (980, 1080), (905, 880))]
     else:
         arm(master, "L", (525, 1195), (430, 1135), (390, 1120))
         friend(0, 140, 1110, 190, lean=-8)
         friend(1, 350, 1030, 165, depth=1.4, lean=-6)
         friend(2, 840, 1120, 170, depth=0.3, face_right=False, lean=8)
+        arms = [((85, 1290), (60, 1400), (170, 1440)), ((190, 1290), (250, 1400), (300, 1440)),
+                ((300, 1250), (260, 1400), (330, 1440)), ((880, 1290), (920, 1400), (860, 1440))]
+    for a_, d_ in zip(arms, (0.1, 0.1, 1.0, 0.15)):
+        friend_arm(*a_, d_)
     table()
     candle(430, 1345)
     mug(200, 1310 + 40 * (1 - POSE), tilt=-96 * POSE)
@@ -775,9 +864,7 @@ def shot7():
         disc(95, 1352, 80, -1.45, spill, 0.14)
         for x, y, r in ((135, 1250, 11), (100, 1285, 8), (165, 1215, 7), (60, 1310, 10)):
             disc(x, y, r, -1.5, spill)
-    else:
-        coin(410, 1112, 26, -1.6)
-    echo(master, 640, 960, scale=2.3, alpha=0.18)
+    echo(master, 720, 1130, scale=1.75, alpha=0.18)
     img = render("s7", frame=(545, 1010, 1780))
     words = [("「哇！怎麼可能！！」", 84, 540, 420, CREAM), ("？", 130, 990, 850, CREAM)] if POSE else []
     save(write(img, words + subs("小菜愣住：", "「咦？這招我不是也變過嗎？」")), "7_怎麼可能")
@@ -788,7 +875,15 @@ def road(master, xc, mx, xx, close=False):
     for o in list(bpy.context.scene.collection.objects):
         if o.name.startswith(("tree_big",)):
             bpy.data.objects.remove(o)
-    widen(bpy.data.objects["backdrop"], 3.0)
+    bpy.data.objects.remove(bpy.data.objects["backdrop"])
+    X, Y = wide_grid()
+    d = np.hypot(X - 640, (Y - 860) * 0.86) + noise_w(41) * 260
+    dm = np.hypot(X - 640, Y - 860)
+    paint("sky", d, [0, 320, 600, 950, 1350, 1900],
+          [(0.88, 0.84, 0.62), (0.80, 0.71, 0.46), (0.62, 0.50, 0.29), (0.42, 0.32, 0.17), (0.24, 0.18, 0.09),
+           (0.12, 0.09, 0.05)], 1 + noise_w(42) * 0.5 + noise_w(43, 70) * 0.12, 34.0,
+          extra=(np.clip((300 - dm) / 22, 0, 1) * 0.9, (0.93, 0.90, 0.72)))
+    branches([(-190, 200, 12, 430), (1260, 110, 166, 430), (-120, 1900, -58, 330), (1210, 1910, -122, 300)], seed=52)
     z = P(0, 1748, 0).z
     slab("roadbed", -40, 40, -14, 33, z - 8, z, emis("road", (0.085, 0.064, 0.032)))
     stand(master, mx, 1220, 0.86, 0.0)
@@ -801,12 +896,12 @@ def road(master, xc, mx, xx, close=False):
         aim(rig, f"thigh.{back}", x + 80 * s, y + 250 * s, d)
         aim(rig, f"shin.{back}", x + 190 * s, y + 530 * s, d)
     arm(master, "L", (mx - 130, 1110), (mx - 210, 1105), (mx - 240, 1112))
-    echo(master, mx + 420, 900, scale=2.6, depth=12.0, alpha=0.20)
+    echo(master, mx + 400, 1010, scale=1.9, depth=12.0, alpha=0.20)
     hx, hy = screen(master, "hand.L", tail=True)
     lantern(hx, hy + 70, -1.0)
-    fog(1420, 460, 0.45, 5.0, 21)
-    fog(1700, 220, 0.30, 1.5, 22)
-    fog(1800, 260, 0.32, -2.5, 23)
+    fog(1420, 560, 0.42, 5.0, 21)
+    fog(1640, 420, 0.26, 1.5, 22)
+    fog(1800, 420, 0.26, -2.5, 23)
     return hx, hy
 
 
@@ -826,11 +921,13 @@ def shot8():
 
 def shot9():
     master, xc = load()
-    road(master, xc, 380, 640 + 110 * (1 - POSE))
-    aim(xc, "spine", 610, 1200, -0.5)
-    aim(xc, "head", 560, 960, -0.5)
-    arm(xc, "L", (540, 1240), (480, 1200), (455, 1190), -0.5)
-    arm(xc, "R", (700, 1280), (690, 1390), depth=-0.5)
+    xx = 640 + 110 * (1 - POSE)
+    road(master, xc, 380, xx)
+    if POSE:                                        # 不自覺往老達靠近一步
+        aim(xc, "spine", xx - 28, 1200, -0.5)
+        aim(xc, "head", xx - 95, 960, -0.5)
+    arm(xc, "L", (xx - 80, 1255), (xx - 130, 1240 + 90 * (1 - POSE)), depth=-0.5)
+    arm(xc, "R", (xx + 60, 1280), (xx + 50, 1390), depth=-0.5)
     img = render("s9", frame=(470, 990, 1560))
     save(write(img, [("老達：「要先在他們心裡建立期待，」", 46, 540, 290, DIM),
                      ("觀眾有了期待，", 112, 540, 430, CREAM), ("自然就會靠過來。", 112, 540, 570, CREAM),

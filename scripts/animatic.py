@@ -12,14 +12,16 @@ import sys
 
 import bpy
 import numpy as np
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 from PIL import Image, ImageDraw, ImageFilter
 
 import storyboard as sb
+from ep1_script import PAUSE, PAUSE_LAST, SHOTS
 
 FRAMES = os.path.join(sb.ROOT, "build", "frames")
 OUT = os.path.join(sb.ROOT, "renders", "ep1_animatic.mp4")
 W, H, FPS = 1080, 1920, 30
+AFPS = 15                                  # 木偶動畫「一拍二」
 BASE = [4, 6, 6, 9, 5, 5, 6, 10, 7]        # 分鏡表的秒數
 # 轉場：shadow 黑影掃過、ink 墨煙化開、bleach 亮成一片再浮出、dive 沉進黑暗
 TRANS = ["", "shadow", "ink", "bleach", "shadow", "dive", "bleach", "ink", "shadow"]
@@ -37,6 +39,8 @@ CAM = [
     ((22, 2, 1900, 620, 1050, 0, 0), (-16, 7, 1750, 540, 1060, 0, 0)),
     ((-10, 1, 1500, 470, 1050, 0, 0), (12, 14, 2150, 540, 940, 0, 0)),
 ]
+LEAD = 0.45                                # 每鏡開頭留給轉場的時間
+GRIP = {1: (.10, .24, .36, .50), 5: (.16, .38, .56, .80)}   # 手：開始握、握緊、開始開、全開
 DIST = 17.0                                # 攝影機距離（越近透視越強）
 
 
@@ -114,14 +118,14 @@ def render(picks):
             t = f / AFPS
             u = f / max(count - 1, 1)
             if n == 0:                              # 笑得前仰後合
-                m = 0.5 - 0.5 * math.cos(t * 6.5)
+                m = 0.5 - 0.5 * math.cos(t * 4.4)
             elif n == 7:                            # 走路
-                m = 0.5 - 0.5 * math.cos(t * 5.2)
+                m = 0.5 - 0.5 * math.cos(t * 3.9)
+            elif n in GRIP:                         # 張開（有硬幣）→握拳→張開（空的）
+                c0, c1, o0, o1 = GRIP[n]
+                m = 1 - ease((u - c0) / (c1 - c0)) + ease((u - o0) / (o1 - o0))
             else:
                 m = ease((u - move[0]) / (move[1] - move[0]))
-                if n == 6 and u > move[0]:          # 嚇到往後彈，過頭再彈回
-                    x = (u - move[0]) / (move[1] - move[0])
-                    m = 1 - math.exp(-4 * x) * math.cos(7 * x)
             for name, (world, bones, verts) in new.items():
                 o = sc.collection.objects[name]
                 if name in objs0:
@@ -135,10 +139,14 @@ def render(picks):
                         o.data.update()
                 else:
                     o.hide_render = m < 0.5
+                if n in GRIP and name.startswith("coin"):
+                    o.hide_render = u > GRIP[n][1]
+                if name.startswith("sway"):         # 枝葉與薄紗輕輕飄
+                    piv = Vector(o["pivot"])
+                    amp = 2.2 if name.startswith("swayveil") else 1.1
+                    a = math.radians(amp) * math.sin(t * 0.9 + piv.x)
+                    o.matrix_world = (Matrix.Translation(piv) @ Matrix.Rotation(a, 4, "Y") @ Matrix.Translation(-piv))
             shake = (0.0, 0.0)
-            if n == 6 and 0 <= t - move[0] * L < 0.6:
-                d = t - move[0] * L
-                shake = (0.25 * math.sin(d * 55) * math.exp(-d * 6), 0.18 * math.cos(d * 47) * math.exp(-d * 6))
             place_camera(n, u, t, L, shake)
             if n == 7:
                 sc.camera.location.z += 0.06 * abs(math.sin(t * 5.2))
@@ -158,50 +166,124 @@ _write = sb.write
 
 
 _STOPS = [0, 34, 80, 140, 200, 255]
-_COLS = [(11, 10, 7), (33, 29, 18), (80, 71, 46), (140, 129, 90), (196, 187, 146), (226, 219, 182)]
+_COLS = [(13, 10, 7), (38, 29, 18), (92, 71, 43), (156, 127, 82), (208, 181, 130), (235, 215, 172)]
 _LUT = np.stack([np.interp(np.arange(256), _STOPS, [c[i] for c in _COLS]) for i in range(3)], 1).astype(np.uint8)
 
 
 def parchment(img):
-    """低彩度橄欖羊皮紙色調。"""
+    """舊羊皮紙：褐、煙燻棕、褪色琥珀。"""
     g = np.asarray(img.resize((W, H), Image.BICUBIC).convert("L"))
     return Image.fromarray(_LUT[g])
 
 
-def layer(items):
+def caption(who, text):
+    """一句字幕；對白加引號，太長就在逗號處換行。"""
+    if who != "旁白":
+        text = f"「{text}」"
+    size = 78 if text.startswith("「哇") else 54
+    rows = [text]
+    if len(text) > 15:
+        cut = min((i for i, c in enumerate(text[:-2]) if c in "，。"), key=lambda i: abs(i - len(text) / 2), default=None)
+        if cut is not None:
+            rows = [text[:cut + 1], text[cut + 1:]]
     clear = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    return _write(clear, [(t, s, x, y, tuple(c)) for t, s, x, y, c in items])
+    return _write(clear, [(r, size, 540, 1470 + k * (size + 22), sb.CREAM) for k, r in enumerate(rows)])
+
+
+def finale():
+    clear = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    return _write(clear, [("觀眾有了期待，", 112, 540, 360, sb.CREAM), ("自然就會靠過來。", 112, 540, 505, sb.CREAM),
+                          ("觀念取自 Darwin Ortiz《Strong Magic》", 34, 540, 1500, sb.DIM)])
+
+
+def ease_a(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def paper():
+    """紙纖維、斑駁與毛邊暗框：回傳乘在畫面上的係數。"""
+    rng = np.random.default_rng(12)
+    fib = Image.new("L", (W, H), 128)
+    d = ImageDraw.Draw(fib)
+    for _ in range(5200):
+        x, y, a, n = rng.uniform(0, W), rng.uniform(0, H), rng.uniform(0, math.tau), rng.uniform(14, 60)
+        bend = rng.uniform(-.5, .5)
+        pts = [(x + math.cos(a + bend * k / 4) * n * k / 4, y + math.sin(a + bend * k / 4) * n * k / 4) for k in range(5)]
+        d.line(pts, fill=int(128 + rng.choice((-1, 1)) * rng.uniform(14, 52)), width=1)
+    fib = np.asarray(fib.filter(ImageFilter.GaussianBlur(0.7)), np.float32) / 128 - 1
+    blot = sb.noise2(H, W, 61, 5)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    edge = np.minimum(np.minimum(xx, W - xx), np.minimum(yy, H - yy)) + sb.noise2(H, W, 62, 6) * 60
+    frame = ease_a((edge + 6) / 95)
+    return ((1 + fib * 0.34 + blot * 0.16) * (0.12 + 0.88 * frame))[..., None]
+
+
+def dust_field(n=70):
+    rng = np.random.default_rng(23)
+    return [(rng.uniform(0, W), rng.uniform(0, H), rng.uniform(1.0, 3.6), rng.uniform(4, 17), rng.uniform(0, 6.3))
+            for _ in range(n)]
+
+
+def add_dust(img, now, field):
+    """飄在光裡的灰塵。"""
+    lay = Image.new("L", (W // 2, H // 2), 0)
+    d = ImageDraw.Draw(lay)
+    for x, y, r, v, ph in field:
+        px = (x + 28 * math.sin(now * 0.35 + ph) + now * v * 0.5) % W / 2
+        py = (y - now * v) % H / 2
+        glow = 90 + 70 * math.sin(now * 0.8 + ph)
+        d.ellipse((px - r, py - r, px + r, py + r), fill=int(glow))
+    lay = lay.filter(ImageFilter.GaussianBlur(1.6)).resize((W, H), Image.BILINEAR)
+    return Image.composite(Image.new("RGB", (W, H), (236, 212, 160)), img, lay.point(lambda v: int(v * 0.75)))
 
 
 def video(voice=None):
-    files, text, clips, lens = [], [], [], []
+    files, clips, lens, cues = [], [], [], []
     for i, base in enumerate(BASE, 1):
-        folder = os.path.join(FRAMES, str(i))
-        done = os.path.join(folder, "done")
+        done = os.path.join(FRAMES, str(i), "done")
         files.append([os.path.join(done, n) for n in sorted(os.listdir(done))])
-        text.append([layer(x) for x in json.load(open(os.path.join(folder, "text.json")))])
+        lines = SHOTS[i - 1]
         clip = os.path.join(voice, f"{i}.mp3") if voice else None
+        lead = LEAD
         if clip and os.path.exists(clip):
             clips.append(clip)
-            lens.append(duration(clip) + (1.2 if i == 9 else 0.45))
+            spans = [duration(os.path.join(voice, f"{i}_{j}.mp3")) + (PAUSE_LAST if i == 9 else PAUSE)
+                     for j in range(len(lines))]
+            lens.append(lead + sum(spans) + (2.6 if i == 9 else 0.35))
         else:
             clips.append(None)
             lens.append(float(base))
+            total_chars = sum(len(x) for _, x in lines)
+            spans = [(base - lead - 0.4) * len(x) / total_chars for _, x in lines]
+        t0, row = lead, []
+        for (who, line), span in zip(lines, spans):
+            row.append((t0, t0 + span, finale() if "自然就會靠過來" in line else caption(who, line)))
+            t0 += span
+        if i == 9:
+            row[-1] = (row[-1][0], 1e9, row[-1][2])
+        cues.append(row)
 
     def frame(n, t):
-        """第 n 鏡在 t 秒時的畫面；旁白較長時，運鏡跟著放慢。"""
-        u = min(max(t / lens[n], 0), 1)
-        img = Image.open(files[n][min(int(u * len(files[n])), len(files[n]) - 1)]).convert("RGB")
-        img = parchment(img)
-        switch = sum(MOVE[n]) / 2 if MOVE[n] else 0.5
-        pose = int(u >= switch) if n not in (0, 7) else 1
-        top = text[n][pose]
-        a = ease((t - (switch * lens[n] if pose and MOVE[n] else 0)) / 0.3)
-        if a < 1:
-            top = top.copy()
-            top.putalpha(top.getchannel("A").point(lambda v: int(v * a)))
-        return Image.alpha_composite(img.convert("RGBA"), top).convert("RGB")
+        """第 n 鏡在 t 秒時的畫面（不含字幕）；旁白較長時，運鏡跟著放慢。"""
+        u = min(max(t / lens[n], 0), 1) * (len(files[n]) - 1)
+        i = int(u)
+        img = Image.open(files[n][i]).convert("RGB")
+        if u - i > 0.05 and i + 1 < len(files[n]):          # 補間，動作更柔
+            img = Image.blend(img, Image.open(files[n][i + 1]).convert("RGB"), u - i)
+        return parchment(img)
 
+    def with_text(img, n, t):
+        for t0, t1, top in cues[n]:
+            a = ease((t - t0) / 0.25) * ease((t1 - t) / 0.15)
+            if a > 0.01:
+                if a < 1:
+                    top = top.copy()
+                    top.putalpha(top.getchannel("A").point(lambda v: int(v * a)))
+                img = Image.alpha_composite(img.convert("RGBA"), top).convert("RGB")
+        return img
+
+    grit, motes = paper(), dust_field()
     yy, xx = np.mgrid[0:H // 4, 0:W // 4].astype(np.float32)
     smoke = sb.noise2(H // 4, W // 4, 77, 6)
     smoke = (smoke - smoke.min()) / (smoke.max() - smoke.min())
@@ -227,7 +309,7 @@ def video(voice=None):
             out = Image.composite(b, a, mask_of((edge - smoke) / 0.10 + 0.5))
             rim = np.exp(-((smoke - edge) / 0.07) ** 2) * math.sin(math.pi * u)
             return Image.composite(dark, out, mask_of(rim * 1.1))
-        light = Image.new("RGB", (W, H), (214, 205, 164))
+        light = Image.new("RGB", (W, H), (222, 199, 150))
         if kind == "bleach":                                # 光暈開成一片，下一景從光裡浮出
             k = ease(1 - abs(u * 2 - 1))
             base = zoomed(a, 1 + 0.25 * u) if u < .5 else zoomed(b, 1 + 0.25 * (1 - u))
@@ -245,7 +327,7 @@ def video(voice=None):
     for c, _ in have:
         cmd += ["-i", c]
     if have:
-        chains = [f"[{j + 1}]adelay={int((s + 0.2) * 1000)}:all=1[a{j}]" for j, (_, s) in enumerate(have)]
+        chains = [f"[{j + 1}]adelay={int((s + LEAD) * 1000)}:all=1[a{j}]" for j, (_, s) in enumerate(have)]
         mix = "".join(f"[a{j}]" for j in range(len(have))) + f"amix=inputs={len(have)}:normalize=0[a]"
         cmd += ["-filter_complex", ";".join(chains + [mix]), "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "160k"]
     cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-preset", "medium", "-t", f"{total:.2f}", OUT]
@@ -260,7 +342,10 @@ def video(voice=None):
             img = blend(TRANS[nxt], img, frame(nxt, 0), 0.5 - (starts[nxt] - now) / T)
         elif n > 0 and now - starts[n] < T / 2:
             img = blend(TRANS[n], frame(n - 1, lens[n - 1]), img, 0.5 + (now - starts[n]) / T)
-        proc.stdin.write(img.tobytes())
+        img = add_dust(img, now, motes)
+        jitter = 1 + 0.018 * math.sin(now * 7.3) * math.sin(now * 3.1)          # 燭光呼吸
+        img = Image.fromarray(np.clip(np.asarray(img, np.float32) * grit * jitter, 0, 255).astype(np.uint8))
+        proc.stdin.write(with_text(img, n, now - starts[n]).tobytes())
     proc.stdin.close()
     proc.wait()
     print(f"seconds={total:.1f} voiced={len(have)} -> {OUT}")
