@@ -25,7 +25,7 @@ VOICE = {"旁白": VOICES["A"]}
 
 async def say(text, who, path):
     voice, rate, pitch = VOICE[who]
-    await edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(path)
+    await edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, proxy=os.environ.get("HTTPS_PROXY")).save(path)
 
 
 def main():
