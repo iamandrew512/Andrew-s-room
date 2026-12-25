@@ -26,7 +26,7 @@ ap.add_argument("--render")
 ap.add_argument("--engine", default="CYCLES", choices=["CYCLES", "EEVEE"])
 ap.add_argument("--samples", type=int, default=24)
 ap.add_argument("--raise", dest="raise_arm", type=float, default=0.0)
-ap.add_argument("--form", type=float, default=0.7, help="立體程度 0=全平面")
+ap.add_argument("--form", type=float, default=1.0, help="立體程度 0=全平面")
 ap.add_argument("--scale", type=float, default=1.0)
 args = ap.parse_args(argv)
 
