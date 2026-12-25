@@ -393,7 +393,6 @@ def tavern(gx=540, gy=980, window=True, warm=1.0, props=True, shelves=True):
                   (x + bw * .7, y - bh), (x + bw * .7, y - bh * .75), (x, y - bh * .6)], 7.9, far)
             x += bw * 2 + random.uniform(10, 26)
     if props:
-        foreground()
         line([(-60, 150), (1140, 205)], (44, 44), 3.0, ink)     # 木樑
         line([(120, 170), (-30, 420)], (22, 22), 3.0, ink)
         line([(970, 195), (1110, 430)], (22, 22), 3.0, ink)
@@ -417,31 +416,6 @@ def fireplace(cx=170, base=1340):
              emis("fire", (0.99, 0.91, 0.60)))
 
 
-def echo(src, px, py, scale=1.9, depth=6.5, alpha=0.20, name="echo"):
-    """身後的巨大虛影（皮影戲的感覺）：複製角色或物件群，改半透明材質放到遠處。"""
-    mat = emis(f"{name}_{alpha}", (0.11, 0.085, 0.045), alpha)
-    bpy.context.view_layer.update()
-    if isinstance(src, list):                       # 朋友（一群物件）
-        objs = copy_objs(src)
-        pivot = src[0].matrix_world @ (sum((v.co for v in src[0].data.vertices), Vector()) / len(src[0].data.vertices))
-        tops, meshes = objs, objs
-    else:                                           # 角色（骨架＋零件）
-        rig = copy_rig(src)
-        for b_ in src.pose.bones:
-            rig.pose.bones[b_.name].matrix_basis = b_.matrix_basis.copy()
-        pivot = src.matrix_world @ src.pose.bones["pelvis"].head
-        tops, meshes = [rig], list(rig.children)
-    for o in meshes:
-        if o.type == "MESH":
-            o.data = o.data.copy()
-            o.data.materials.clear()
-            o.data.materials.append(mat)
-    k = (D + depth) / D
-    M = Matrix.Translation(P(px, py, depth)) @ Matrix.Scale(scale * k, 4) @ Matrix.Translation(-pivot)
-    for o in tops:
-        o.matrix_world = M @ o.matrix_world
-
-
 def void(cx, cy, tone=1.0, seed=8):
     """抽象背景：一圈舞台光，外面沉進黑色。"""
     for o in list(bpy.context.scene.collection.objects):
@@ -452,7 +426,6 @@ def void(cx, cy, tone=1.0, seed=8):
     paint("void", d, [0, 330, 600, 900, 1400],
           [(0.93 * tone, 0.85 * tone, 0.60 * tone), (0.76, 0.62, 0.36), (0.46, 0.35, 0.19), (0.20, 0.15, 0.08),
            (0.07, 0.052, 0.028)], 1 + noise_w(seed + 1, 60) * 0.3, 9.0)
-    veil_cloth(150, -260, 330, 1500, 4.0, seed)
 
 
 def cyl(px, py_bottom, height, radius, depth, mat, seg=28):
@@ -536,28 +509,6 @@ def branches(corners, depth=-5.5, seed=31):
         twig(x, y, math.radians(deg), length, 17, depth - k * .3, 2, M_("ground"), f"sway{k}", tuple(P(x, y, depth)))
 
 
-def veil_cloth(x0, y0, width, height, depth, seed=1, alpha=0.30):
-    """半透明薄紗，由上垂下，下緣破碎。"""
-    random.seed(seed)
-    nu, nv = 26, 30
-    ph = random.uniform(0, 6)
-    verts, faces = [], []
-    ragged = [random.uniform(0, 130) for _ in range(nu + 1)]
-    for j in range(nv + 1):
-        v = j / nv
-        for i in range(nu + 1):
-            u = i / nu
-            x = x0 + u * width * (0.75 + 0.5 * v) + 26 * math.sin(v * 5 + ph) * v
-            y = y0 + v * (height - ragged[i])
-            verts.append(P(x, y, depth + 0.35 * math.sin(u * 17 + v * 2)))
-    for j in range(nv):
-        for i in range(nu):
-            a = j * (nu + 1) + i
-            faces.append((a, a + 1, a + nu + 2, a + nu + 1))
-    o = mesh("swayveil", verts, faces, emis(f"gauze{alpha}", (0.20, 0.15, 0.075), alpha))
-    o["pivot"] = tuple(P(x0 + width / 2, y0, depth))
-
-
 def diamond(cx, cy, r, y, mat, name):
     return mesh(name, [Vector((cx, y, cy + r * 1.7)), Vector((cx + r, y, cy)), Vector((cx, y, cy - r * 1.7)),
                        Vector((cx - r, y, cy))], [(0, 1, 2, 3)], mat)
@@ -580,13 +531,6 @@ def cutwork(rig):
                 y = c.y + side * h * 0.70 * math.sqrt(1 - 0.55 * f * f)
                 diamond(c.x + f * h * 0.72, c.z - h * (1.62 - 0.10 * abs(f)), h * (.035 if k % 2 else .022), y, glow,
                         f"aud{i}_cut{k}{tag}")
-
-
-def foreground():
-    """靠近鏡頭的枯枝與薄紗，鏡頭一動就有遠近感。"""
-    branches([(-170, 90, 24, 430), (1250, 150, 172, 330)])
-    veil_cloth(-190, -250, 330, 1250, 3.4, 5)
-    veil_cloth(930, -250, 300, 1000, 4.2, 9, 0.24)
 
 
 def coin(px, py, r, depth):
@@ -714,12 +658,6 @@ def shot1():
     remove([*master.children, master])
     tavern(470, 1000)
     stand(xc, 930, 1350, 0.66, 0.5)
-    for i, (x, y) in enumerate(((250, 760), (760, 700))):
-        ghost = friend(i, x, y, 300, depth=6.5, face_right=i == 0)
-        for o in ghost:
-            o.data = o.data.copy()
-            o.data.materials.clear()
-            o.data.materials.append(emis("ghost", (0.11, 0.085, 0.045), 0.16))
     arm(xc, "L", (880, 1270), (800, 1320))
     arm(xc, "R", (990, 1260), (900, 1330))
     friend(0, 165, 1100, 185, lean=-8 if POSE else 6)
@@ -760,7 +698,6 @@ def shot3():
     friend(0, 60, 1100, 185, lean=-4)
     friend(1, 215, 1035, 165, depth=1.2, face_right=not POSE, lean=-3)
     friend(2, 345, 1105, 180, face_right=not POSE, lean=2, look=-4)
-    echo(xc, 470, 1190, scale=1.8, alpha=0.15)
     table()
     candle(250, 1345)
     mug(110, 1350)
@@ -790,7 +727,6 @@ def shot4():
     friend(0, 120, 1105, 180, lean=6 if POSE else -6)
     friend(1, 300, 1040, 160, depth=1.4, face_right=not POSE, lean=-6)
     friend(2, 835, 1140, 170, depth=0.2, face_right=False, lean=4)
-    echo(master, 700, 1090, scale=1.75, alpha=0.17)
     table()
     candle(300, 1345)
     mug(120, 1348)
@@ -810,7 +746,6 @@ def shot5():
     friend(0, 165 - 70 * (1 - POSE), 1140, 215, depth=-0.2, lean=-19 * POSE)
     friend(1, 320 - 60 * (1 - POSE), 1015, 165, depth=1.5, lean=-12 * POSE, look=-6)
     friend(2, 815 + 70 * (1 - POSE), 1125, 200, depth=0.1, face_right=False, lean=18 * POSE)
-    echo(master, 760, 1230, scale=1.6, alpha=0.18)
     table()
     candle(470, 1345, s=1.15)
     mug(100, 1352 - 50 * (1 - POSE))
@@ -844,8 +779,8 @@ def shot7():
         friend(0, 130, 1095, 190, lean=26, look=-10)
         friend(1, 350, 970, 165, depth=1.4, face_right=False, lean=-20, look=12)
         friend(2, 830, 1085, 170, depth=0.3, face_right=False, lean=-24, look=8)
-        arms = [((85, 1270), (40, 1080), (150, 895)), ((190, 1270), (300, 1100), (260, 925)),
-                ((300, 1150), (230, 960), (285, 790)), ((880, 1250), (980, 1080), (905, 880))]
+        arms = [((20, 1440), (-20, 1130), (45, 895)), ((110, 1440), (190, 1160), (165, 935)),
+                ((345, 1230), (440, 1010), (420, 800)), ((880, 1440), (985, 1130), (925, 880))]
     else:
         arm(master, "L", (525, 1195), (430, 1135), (390, 1120))
         friend(0, 140, 1110, 190, lean=-8)
@@ -864,7 +799,6 @@ def shot7():
         disc(95, 1352, 80, -1.45, spill, 0.14)
         for x, y, r in ((135, 1250, 11), (100, 1285, 8), (165, 1215, 7), (60, 1310, 10)):
             disc(x, y, r, -1.5, spill)
-    echo(master, 720, 1130, scale=1.75, alpha=0.18)
     img = render("s7", frame=(545, 1010, 1780))
     words = [("「哇！怎麼可能！！」", 84, 540, 420, CREAM), ("？", 130, 990, 850, CREAM)] if POSE else []
     save(write(img, words + subs("小菜愣住：", "「咦？這招我不是也變過嗎？」")), "7_怎麼可能")
@@ -896,7 +830,6 @@ def road(master, xc, mx, xx, close=False):
         aim(rig, f"thigh.{back}", x + 80 * s, y + 250 * s, d)
         aim(rig, f"shin.{back}", x + 190 * s, y + 530 * s, d)
     arm(master, "L", (mx - 130, 1110), (mx - 210, 1105), (mx - 240, 1112))
-    echo(master, mx + 400, 1010, scale=1.9, depth=12.0, alpha=0.20)
     hx, hy = screen(master, "hand.L", tail=True)
     lantern(hx, hy + 70, -1.0)
     fog(1420, 560, 0.42, 5.0, 21)
