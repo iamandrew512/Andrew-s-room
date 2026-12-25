@@ -2,3 +2,4 @@ __pycache__/
 *.blend1
 raw.png
 build/
+renders/joins/
