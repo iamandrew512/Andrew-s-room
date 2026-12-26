@@ -28,7 +28,7 @@ faces.grip(m, "pinch")
 bpy.context.view_layer.update()
 sc = bpy.context.scene
 
-if N <= 2:                                                  # 俯視：只有桌面和硬幣
+if N in (1, 2, 5):                                                  # 俯視：只有桌面和硬幣
     for o in sc.objects:
         if o.type == "MESH":
             o.hide_render = True
@@ -63,5 +63,8 @@ cam.data.dof.aperture_fstop = .4
 s3.follow(e.behind(pos, at) if N > 2 else pos)
 sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 1080, 1920, 33
 sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.denoiser = 10, True, "OPENIMAGEDENOISE"
+if N == 5:                                                   # 倒下後：不發光，只有硬幣
+    for o in parts:
+        o.hide_render = "glow" in o.name
 sc.render.filepath = f"{sb.ROOT}/build/boards/{N}.png"
 bpy.ops.render.render(write_still=True)
