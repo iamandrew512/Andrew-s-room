@@ -7,13 +7,13 @@ import subprocess
 import sys
 
 import ep1_coin as c
-from ep1_coin import FPS, N, R, ROOT, V0, far, glide, lane, sm
+from ep1_coin import FPS, N, R, ROOT, glide, lane, sm
 
 OUT = f"{ROOT}/build/spill_f" + ("/t" if os.environ.get("OUTT") else "")      # OUTT=1：試算另外放
 STEP = int(os.environ.get("STEP", 2))     # 2＝每秒 12 格的預覽；定案後 STEP=1 補齊中間的格
 HITS = 3.05                              # 拳頭碰到酒杯
-ENTER = HITS + 2.60                      # 硬幣跟酒杯同一下被撞出去；杯子倒好它就滾進畫面
-JOIN = ENTER + .55                       # 這一刻＝ep1_coin.py 的 0 秒，之後的滾動、手、鏡頭都照那邊算
+ENTER = HITS + .60                       # 硬幣跟酒杯同一下被撞出去；杯子一倒它就已經在滾，慢慢滾過去（使用者）
+JOIN = HITS + 3.15                       # 這一刻＝ep1_coin.py 的 0 秒，之後的滾動、手、鏡頭都照那邊算
 DARK = JOIN + c.FALL                     # 硬幣躺平，全黑
 END = JOIN + c.END                       # 後面（發光、拿起、不見、全場驚呆）用 ep1_coin.py 算好的 build/coin2
 ONLY = bool(os.environ.get("COIN"))      # COIN=1：只算硬幣那層，桌面變暗用
@@ -21,6 +21,18 @@ ONLY = bool(os.environ.get("COIN"))      # COIN=1：只算硬幣那層，桌面�
 
 LAST = math.ceil(DARK * FPS / STEP) * STEP      # 躺平後的第一格
 SPAN = N(float(os.environ.get("FROM", 0))), N(float(os.environ.get("TO", END)))      # 只剪一段：FROM=秒 TO=秒
+
+
+FROM, V1 = 3.60, .70                     # 滾多遠、滾到指尖下的速度
+
+
+def far(k):
+    """硬幣離手指還有多遠（負的）。這段要慢慢滾，字幕才講得完，所以不用 ep1_coin 的速度；一路等減速，被按住才停。"""
+    if k >= c.HIT:
+        return -V1 / (2 * c.BRAKE) * max(c.HIT + c.BRAKE - k, 0) ** 2
+    T, s = c.HIT - (ENTER - JOIN), c.HIT - k
+    a = 2 * (FROM - V1 * c.BRAKE / 2 - V1 * T) / T ** 2
+    return -(V1 * c.BRAKE / 2 + V1 * s + a * s * s / 2)
 
 
 def path(keys, t, width=.12):
@@ -169,7 +181,6 @@ def run(todo, S):
              (HITS, CUP + V((.22, -4.5, .75)), CUP + V((.14, 0, .72))), (HITS + .36, C + V((.22, -4.2, .58)), C + V((.05, 0, .55))),
              (HITS + .85, C + V((-.1, -3.65, .42)), C + V((-.12, 0, .78))), (99, C + V((-.1, -3.55, .42)), C + V((-.12, 0, .78)))]
     keys = [(t, (*a, *b)) for t, a, b in shots]
-    ox = -.02 + C.x + .52 - V0 * (JOIN - ENTER) - far(0)    # 讓硬幣在 ENTER 從畫面邊緣進來
 
     def roller(t):
         """滾動的硬幣和跟拍鏡頭；算法跟 ep1_coin.py 一樣，再左右反過來。"""
@@ -182,12 +193,14 @@ def run(todo, S):
         tilt = math.radians(2.2 * math.sin(k * 5.2) * (1 - sm(k, c.HIT - .3, c.HIT)))
         p = V((-X + ox, LANE, TOP + .006 + R * max(math.cos(th), .12)))
         D = rot(math.tau * (c.spin(k) + prec), 4, "Z") @ rot(th + tilt, 4, "X") @ rot(-math.tau * (c.TURNS * (1 + X / full) + prec), 4, "Y")
-        az, el, dist, side, rise, cx = lane(k)
+        az, el, dist, side, rise, _ = lane(k)
+        ws = [math.exp(-.5 * (i / 2.5) ** 2) for i in range(-6, 7)]
+        cx = sum(far(k + i / 10) * w for i, w in zip(range(-6, 7), ws)) / sum(ws)
         a, q = math.radians(az), math.radians(el)
         at = V((-(cx + side) + ox, LANE, TOP + R + rise))
         pos = at + V((-math.sin(a) * math.cos(q), -math.cos(a) * math.cos(q), math.sin(q))) * dist
         return p, M @ D @ M, pos, at
-    ox = (C.x + .50) + far(ENTER - JOIN)
+    ox = (C.x + .68) + far(ENTER - JOIN)
 
     # ---- 達叔的手：照 ep1_coin.py 原本的座標擺，再左右反過來放到桌子另一頭
     m, H = S.m, S.m.pose.bones
@@ -242,7 +255,11 @@ def run(todo, S):
         o.rotation_mode = "QUATERNION"
     bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
 
+    dust = [o for o in sc.objects if o.name.startswith("drift")]
+
     def state(t):
+        for o in dust:
+            o.hide_render = t > HITS                        # 離鏡頭近的灰塵會糊成一顆白點，剛好疊在人頭上像眼睛
         st.apply(t)
         man(t)
         mug.matrix_world = cup_m(t)
@@ -269,9 +286,9 @@ def run(todo, S):
         if t < .9:
             look = p.lerp(hand, sm(t, .5, .9))
         if t >= ENTER - .15:
-            w = glide(((-9, 0), (ENTER + .30, 0), (ENTER + .85, 1), (99, 1)), t, .16)       # 先不動，硬幣滾到酒杯前才開始跟
+            w = glide(((-9, 0), (ENTER + .75, 0), (ENTER + 2.45, 1), (99, 1)), t, .25)       # 先不動，硬幣滾到酒杯前才開始跟
             pos, at = pos.lerp(pos2, w), at.lerp(at2, w)
-            look = look.lerp(p, sm(t, ENTER, ENTER + .45))
+            look = look.lerp(p, sm(t, ENTER + .6, ENTER + 1.8))
         cam.matrix_world = Matrix.Translation(pos) @ (at - pos).to_track_quat("-Z", "Y").to_matrix().to_4x4()
         # 桌上的酒
         k = max(t - HITS - .22, 0)
@@ -305,15 +322,15 @@ def run(todo, S):
 
     def head(e_, rx, ry, brim, bun):
         """頭、脖子、肩膀連在一起的輪廓；從頭頂往下，每一段多寬。e_＝往外擴多少（疊幾層，邊緣才會柔）。"""
-        rows = [(ry * (1 - math.cos(q)), rx * math.sin(q)) for q in (math.pi * k / 24 for k in range(23)) if q < 1.6 or rx * math.sin(q) > .055]      # 圓的頭
+        rows = [(ry - (ry + e_) * math.cos(q), (rx + e_) * math.sin(q) - e_) for q in (math.pi * k / 24 for k in range(23)) if q < 1.6 or rx * math.sin(q) > .055]      # 圓的頭
         a0_ = rows[-1][0]
         rows += [(a0_ + .03 + .36 * u, .055 + .29 * (1 - (1 - u) ** 2.6)) for u in (k / 14 for k in range(15))] + [(1.6, .36)]      # 脖子、圓肩膀
-        lo_ = [(-e_, 0)] + [(a_, w + e_) for a_, w in rows]
+        lo_ = [(a_, w + e_) for a_, w in rows]
         if bun:                                             # 髮髻
             lo_ = [(-.085 - e_ + k * .017, (.045 + e_) * math.sqrt(max(0, 1 - (1 - k / 5) ** 2))) for k in range(6)] + [(a_, max(w, .045 + e_ if a_ < .05 else 0)) for a_, w in lo_[1:]]
         return lo_
     shades = []
-    for when, (sx, sy), kind in ((c.AT[1] - .15, (.31, .33), (.130, .160, 0, 0)), (c.AT[2] - .1, (-.31, .36), (.115, .16, 0, 1)), (c.AT[3] - .1, (.02, .60), (.125, .17, 0, 0))):
+    for when, (sx, sy), kind in ((c.AT[1] - .15, (.31, .33), (.130, .160, 0, 0)), (c.AT[2] - .1, (-.31, .36), (.115, .16, 0, 1)), (c.AT[3] - .1, (.02, -.60), (.125, .17, 0, 0))):
         spot_ = side_ * sx + U * sy
         out_ = (spot_ + U * .25).normalized()
         across = V((out_.y, -out_.x, 0))

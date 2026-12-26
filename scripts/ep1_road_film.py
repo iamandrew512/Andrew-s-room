@@ -14,10 +14,10 @@ HALT = 5.7                               # 停下腳步
 FISTED = 7.5                             # 拳頭伸到小菜面前
 LEAN = 9.9                               # 小菜靠到最近
 LAUGH = 11.0
-OPEN = 13.65                             # 「觀眾有了期待，」拳頭已翻成手心朝上，打開，硬幣躺在手裡
-OFFER = 14.6                             # 小菜伸出手心，達叔把手移到上方
-FLIP, TURN = 15.15, .46                  # 「自然就會靠過來。」手腕一翻，硬幣滑下去
-SHUT = 16.00                             # 話講完，小菜接住、手一握，下一格直接切黑（不是淡出，不停留）
+OPEN = 14.0                              # 「觀眾有了期待，」邊說邊慢慢打開，硬幣躺在手裡
+OFFER = 15.5                             # 小菜伸出手心，達叔把手移到上方
+FLIP, TURN = 16.45, .95                  # 「自然就會靠過來。」手慢慢放低、慢慢翻，硬幣滑下去
+SHUT = 17.75                             # 話講完，小菜接住、手一握，下一格直接切黑（不是淡出，不停留）
 END = SHUT + 1.2
 SPEED, STRIDE = 1.45, 1.15               # 走路，跟舊版夜路一樣
 
@@ -80,13 +80,14 @@ def run(todo, S):
         o.matrix_world = Matrix.Identity(4)
 
     WAY = 1
-    wrist = lambda t: 180 * (sm(t, OPEN - .60, OPEN + .05) - sm(t, FLIP, FLIP + TURN))
+    wrist = lambda t: 180 * (sm(t, OPEN - .90, OPEN + .10) - sm(t, FLIP, FLIP + TURN))
     slow = lambda t: min(t, HALT) - (.5 * max(0, min(t, HALT) - (HALT - .9)) ** 2 / .9)
     total = slow(HALT)
     DOWN, HANG = S.DOWN, S.HANG
     LAMP0 = ((1.0, .85), (1.65, .90), (1.90, .85))         # 走路時提燈的手
     ASK_R, ASK_L = ((-.35, .85), (.30, 1.0), (.55, 1.15)), ((.50, .95), (1.05, 1.45), (1.35, 1.75))
     GIVE = ((.45, 1.10), (1.20, 1.38), (1.75, 1.35))
+    LOW = ((.50, .95), (1.30, 1.02), (2.05, .86))         # 慢慢放低到小菜手心上面一點
     TAKE = ((.55, .80), (1.20, .95), (1.85, 1.00))
     turn_keys = ((0, 0), (5.35, 0), (6.75, 180), (99, 180))
 
@@ -105,7 +106,7 @@ def run(todo, S):
         shrug = ha * abs(math.sin(math.pi * 3.1 * (t - LAUGH)))      # 哈、哈、哈：身體一抖一抖，嘴巴跟著開合
         nod, tilt, jaw = path(((0, (.05, 0, 0)), (5.0, (.05, 0, 0)), (6.6, (.12, 0, 0)), (FISTED, (.16, 3, 0)), (LAUGH - .3, (.24, 4, 0)), (LAUGH + .35, (-.16, -5, 1)),
                                (LAUGH + 1.3, (-.10, -5, 1)), (LAUGH + 2.05, (.20, 3, .25)), (OFFER, (.45, 6, .1)), (99, (.45, 6, .1))), t, .16)
-        R = tri(((0, DOWN), (6.2, DOWN), (FISTED, S.FIST), (OPEN + .45, S.FIST), (OFFER + .35, GIVE), (99, GIVE)), t)
+        R = tri(((0, DOWN), (6.2, DOWN), (FISTED, S.FIST), (OPEN + .55, S.FIST), (OFFER + .45, GIVE), (OFFER + .6, GIVE), (FLIP + .65, LOW), (99, LOW)), t)
         L = tri(((0, LAMP0), (5.5, LAMP0), (7.0, S.SIDE), (99, S.SIDE)), t)
         S.figure(m, mw, nod, R, L, turn=th, tilt=tilt + 2.6 * shake, shift=(dx, 0, bob + .06 * shrug + .03 * step * math.sin(math.tau * (t - 5.3) / .95) ** 2), jaw=jaw * (1 - .65 * ha * (1 - shrug)))
         k = sm(t, 6.5, FISTED)
@@ -117,8 +118,8 @@ def run(todo, S):
             c = m.matrix_world @ pb.head
             pb.matrix = m.matrix_world.inverted() @ Matrix.Translation(c) @ rot(math.radians(WAY * wrist(t)), 4, to.normalized()) @ Matrix.Translation(-c) @ G
             bpy.context.view_layer.update()
-        mix(m, "R", ((6.0, "relax"), (7.0, "tight"), (OPEN, "tight"), (OPEN + .42, "cup"), (FLIP, "cup"), (FLIP + TURN, "open")), t)
-        pad(m, sm(t, 6.7, 7.0) * (1 - sm(t, OPEN, OPEN + .12)))
+        mix(m, "R", ((6.0, "relax"), (7.0, "tight"), (OPEN, "tight"), (OPEN + 1.1, "cup"), (FLIP, "cup"), (FLIP + TURN, "open")), t)
+        pad(m, sm(t, 6.7, 7.0) * (1 - sm(t, OPEN, OPEN + .2)))
         # 頭比身體先轉過來
         lead = min(max(glide(((0, 0), (5.0, 0), (6.1, 180), (99, 180)), t, .2) - th, 0), 60)
         if lead > .5:
@@ -207,7 +208,7 @@ def run(todo, S):
             (LAUGH - .45, mid + V((0, -4.9, -.3)), mid + V((0, 0, .15)), 46, f2),
             (LAUGH + .75, f3 + V((-.62, -9.8, -.6)), f3 + V((-.62, 0, .60)), 45, f3),
             (OPEN - .75, f3 + V((-.25, -9.4, -.5)), f3 + V((-.25, 0, .50)), 45, f3),
-            (OPEN + .30, f3 + V((.62, -7.0, .35)), f3 + V((.62, 0, .30)), 46, f3),
+            (OPEN + .60, f3 + V((.62, -7.0, .35)), f3 + V((.62, 0, .30)), 46, f3),
             (FLIP, rest + V((.12, -5.7, .7)), rest + V((.12, 0, .72)), 46, a0),
             (land + .10, rest + V((.05, -3.1, .85)), rest + V((.05, 0, .20)), 47, rest),
             (SHUT, rest + V((0, -1.3, .75)), rest + V((0, 0, .03)), 50, rest), (99, rest + V((0, -1.3, .75)), rest + V((0, 0, .03)), 50, rest)]
