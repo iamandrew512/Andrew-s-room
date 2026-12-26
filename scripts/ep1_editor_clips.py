@@ -19,6 +19,8 @@ V = [("v01", 1.75, "小菜把硬幣變不見了，", (0, 1.73)), ("v02", 3.85, "
      ("v18", 45.09, "達叔沒回答，只伸出拳頭。", (44.62, 45.44), (45.86, 46.64)), ("v19", 48.20, "小菜好奇，靠了過去。", (47.52, 48.98)),
      ("v20", 50.60, "達叔笑了：\n你看，你也靠過來了。", (49.77, 50.36), (51.15, 51.42), (51.93, 52.80)),
      ("v21", 54.00, "觀眾有了期待，", (53.78, 54.96)), ("v22", 55.60, "自然就會靠過來。", (55.51, 56.85))]
+# 結尾句的另一種語氣（結尾句_試聽B.wav），在剪接台用「最後一句」切換；A＝原本
+END_B = [("v21b", 53.75, "觀眾有了期待，", (0, 1.29)), ("v22b", 55.37, "自然就會靠過來。", (2.03, 3.64))]
 SFX = [("flip", "翻硬幣", .61, .5, .75), ("cup", "酒杯翻倒", 9.90, .8, .95), ("roll", "硬幣滾動", round(f.SP + s.ENTER, 2), .45, round(f.J + c.STOP - f.SP - s.ENTER, 2)),
        ("spin", "硬幣旋轉", round(f.J + c.FLICK, 2), .4, 7.65), ("ding", "叮", 57.06, .35, .95)]
 
@@ -28,6 +30,9 @@ if __name__ == "__main__":
         print(a[0], a[1], round(end(a), 2), "空", b and round(b[1] - end(a), 2), a[2].replace("\n", ""))
         assert not b or b[1] > end(a) + .05
     C = [dict(id=v[0], kind="voice", name=v[2].replace("\n", ""), sub=v[2], t=v[1], vol=1, on=True, gap=1, seg=v[3:]) for v in V]
+    for v in C[-2:]:
+        v["ver"] = "A"
+    C += [dict(id=v[0], kind="voice", name=v[2], sub=v[2], t=v[1], vol=1, on=True, gap=1, seg=v[3:], src="endb", ver="B") for v in END_B]
     C += [dict(id=i, kind="sfx", name=n, t=t, vol=v, on=True, len=l) for i, n, t, v, l in SFX]
     print("land", f.LAND, "total", len(f.FILM) / 12)
     json.dump(dict(fps=f.FPS // f.STEP, frames=len(f.FILM), cols=4, rows=6, fw=360, fh=640, tempo=TEMPO, clips=C), open(f"{f.ROOT}/editor/clips.json", "w"), ensure_ascii=False, indent=1)

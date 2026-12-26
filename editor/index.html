@@ -48,6 +48,7 @@ p{margin:0 0 8px;color:var(--dim);font-size:15px}[hidden]{display:none!important
   <p>點一個方塊選起來，再按住左右拖。左右滑時間軸可以找位置。</p>
   <div class="row"><input type="text" id="memo" maxlength="200" placeholder="這一秒畫面要改什麼" aria-label="留言給 Claude" autocomplete="off"><button id="addn">留言</button></div>
   <div class="row"><label for="tempo" style="font-size:14px">整條旁白速度</label><select id="tempo" style="width:100%"><option value="0.9">慢一點</option><option value="1">原本念的速度</option><option value="1.1">快一點</option></select></div>
+  <div class="row" role="group" aria-label="最後一句用哪個聲音"><span style="font-size:14px;flex:1 1 100%">最後一句，點了就播</span><button data-e="A" class="on">原本的</button><button data-e="B">新的語氣</button></div>
   <div id="notes"></div>
  </div>
  <div id="one" hidden>
@@ -67,7 +68,7 @@ const $=i=>document.getElementById(i),tl=$('tl'),track=$('track'),cv=$('cv'),g=c
 const AC=window.AudioContext||window.webkitAudioContext,ac=new AC();
 try{navigator.audioSession.type='playback'}catch(e){}
 let M,C=[],by={},base={},total=57,pps=70,t=0,sel=null,playing=false,t0=0,c0=0,live=[],rip=false,undo=[],buf={},notes=[],drag=null,shown=-1;
-let store=null,ready=false,tempo=1;const wait={},busy={},sheets=[],bm=new Map(),els={};
+let store=null,ready=false,tempo=1,end='A';const vis=c=>!c.ver||c.ver===end,act=c=>c.on&&vis(c);const wait={},busy={},sheets=[],bm=new Map(),els={};
 const F=['t','vol','on','gap','len'],pick=o=>Object.fromEntries(F.filter(k=>o[k]!==undefined).map(k=>[k,o[k]]));
 const r2=x=>Math.round(x*100)/100,say=(m,bad)=>{$('save').textContent=m;$('save').classList.toggle('bad',!!bad)};
 
@@ -75,7 +76,7 @@ const r2=x=>Math.round(x*100)/100,say=(m,bad)=>{$('save').textContent=m;$('save'
 const P0=.04,P1=.06;
 function parts(c){
   if(c.kind==='sfx')return[[c.id,0,Math.min(c.len,buf[c.id]?.duration??c.len),0]];
-  const k='voice'+Math.round(tempo*100),v=tempo,s=c.seg;
+  const k=c.src||'voice'+Math.round(tempo*100),v=c.src?1:tempo,s=c.seg;
   if(c.gap===1||s.length<2){const a=Math.max(s[0][0]-P0,0);return[[k,a/v,(s.at(-1)[1]+P1-a)/v,0]]}
   let at=0;return s.map(([a,z],i)=>{const b=Math.max(a-P0,0),l=(z+P1-b)/v,o=[k,b/v,l,at];if(s[i+1])at+=(z-b)/v+Math.max((s[i+1][0]-z)*c.gap-P0,0)/v;return o});
 }
@@ -83,7 +84,7 @@ const dur=c=>{const p=parts(c).at(-1);return p[3]+p[2]};
 function stop(){for(const s of live)try{s.stop()}catch(e){}live=[]}
 function sched(){
   stop();const now=ac.currentTime+.06;c0=now;t0=t;
-  for(const c of C){if(!c.on)continue;
+  for(const c of C){if(!act(c))continue;
     for(const[k,o,l,at]of parts(c)){const st=c.t+at-t;if(st+l<=0||!buf[k])continue;
       const skip=Math.max(-st,0),w=now+Math.max(st,0),e=w+l-skip,s=ac.createBufferSource(),v=ac.createGain();
       s.buffer=buf[k];s.connect(v).connect(ac.destination);v.gain.setValueAtTime(0,w);v.gain.linearRampToValueAtTime(c.vol,w+.006);
@@ -100,7 +101,7 @@ function sheet(k){if(k<0||k>=sheets.length||bm.has(k))return;bm.set(k,null);crea
 function paint(at){
   if(!sheets.length)return;
   const i=Math.min(Math.max(Math.floor(at*M.fps+1e-6),0),M.frames-1),n=M.cols*M.rows,k=Math.floor(i/n),j=i%n;
-  const sub=C.find(c=>c.kind==='voice'&&c.on&&at>=c.t&&at<c.t+dur(c)+.1),key=i+(sub?sub.id:'');
+  const sub=C.find(c=>c.kind==='voice'&&act(c)&&at>=c.t&&at<c.t+dur(c)+.1),key=i+(sub?sub.id:'');
   if(key===shown)return;
   sheet(k);sheet(k+1);for(const[q,b]of bm)if(q<k-1||q>k+1){b?.close();bm.delete(q)}
   const b=bm.get(k);if(!b)return;shown=key;
@@ -113,8 +114,8 @@ function show(){paint(t);$('time').textContent=t.toFixed(1)+' ／ '+total.toFixe
 
 /* 時間軸 */
 function lanes(){const y={voice:[36,76],sfx:[116,152]},end={voice:[-9,-9],sfx:[-9,-9]};
-  for(const c of[...C].sort((a,b)=>a.t-b.t)){const e=end[c.kind];let q=e[0]<=c.t+.01?0:1;if(c.kind==='voice'){c.k=(e.k=(e.k??1)^1);q=c.k}e[q]=c.t+dur(c);const d=els[c.id].style;d.top=y[c.kind][q]+'px'}}
-function place(c){const d=els[c.id];d.style.left=c.t*pps+'px';d.style.width=Math.max(dur(c)*pps,26)+'px';d.classList.toggle('off',!c.on)}
+  for(const c of C.filter(vis).sort((a,b)=>a.t-b.t)){const e=end[c.kind];let q=e[0]<=c.t+.01?0:1;if(c.kind==='voice'){c.k=(e.k=(e.k??1)^1);q=c.k}e[q]=c.t+dur(c);const d=els[c.id].style;d.top=y[c.kind][q]+'px'}}
+function place(c){const d=els[c.id];d.style.left=c.t*pps+'px';d.style.width=Math.max(dur(c)*pps,26)+'px';d.hidden=!vis(c);d.classList.toggle('off',!c.on)}
 function draw(){
   track.style.width=total*pps+'px';track.querySelectorAll('.tick,.n').forEach(e=>e.remove());
   const step=pps<35?5:pps<100?2:1;for(let s=0;s<=total;s+=step){const e=document.createElement('div');e.className='tick';e.style.left=s*pps+'px';e.textContent=s;track.prepend(e)}
@@ -135,7 +136,7 @@ function select(i){sel=i;panel()}
 const ok=()=>{if(!ready)say('存檔還沒讀到，等一下再改',1);return ready};
 function mark(ids){undo.push(ids.map(i=>[i,pick(by[i])]));if(undo.length>100)undo.shift();$('undo').disabled=false}
 function put(ids){for(const i of ids){place(by[i]);save('clips/'+i,pick(by[i]))}lanes();panel();again();if(!playing){shown=-1;paint(t)}}
-const group=c=>rip?C.filter(x=>x===c||x.t>c.t-.001).map(x=>x.id):[c.id];
+const group=c=>rip?C.filter(x=>vis(x)&&x===c||vis(x)&&x.t>c.t-.001).map(x=>x.id):[c.id];
 function shift(ids,from,d){const lo=-Math.min(...ids.map(i=>from[i]));d=Math.max(d,lo);for(const i of ids)by[i].t=r2(Math.min(from[i]+d,total-.1))}
 function save(path,data){
   if(!store){say('沒有連上，改動不會存',1);return}
@@ -173,7 +174,9 @@ $('undo').onclick=()=>{const u=undo.pop();$('undo').disabled=!undo.length;if(!u|
 for(const[i,k]of[['vol',100],['gap',100],['len',1]]){let hot=false;
   $(i).oninput=()=>{if(!ok()){panel();return}if(!hot){mark([sel]);hot=true}by[sel][i]=r2($(i).value/k);place(by[sel]);panel();again()};
   $(i).onchange=()=>{if(hot){hot=false;put([sel])}}}
-$('tempo').onchange=async()=>{const v=+$('tempo').value;if(!ok()){$('tempo').value=tempo;return}await setTempo(v);save('settings/mix',{tempo:v})};
+$('tempo').onchange=async()=>{const v=+$('tempo').value;if(!ok()){$('tempo').value=tempo;return}await setTempo(v);save('settings/mix',{tempo:v,end})};
+function setEnd(v){if(v!=='A'&&v!=='B')return;end=v;if(sel&&!vis(by[sel]))sel=null;for(const b of document.querySelectorAll('[data-e]')){b.classList.toggle('on',b.dataset.e===v);b.setAttribute('aria-pressed',b.dataset.e===v)}draw();panel();shown=-1;if(!playing)paint(t)}
+document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{if(!ok())return;pause();const ch=end!==b.dataset.e;setEnd(b.dataset.e);if(ch)save('settings/mix',{tempo,end});t=50.4;play()});
 async function setTempo(v){if(![.9,1,1.1].includes(v))return;const k='voice'+Math.round(v*100);if(!buf[k]){say('載入這個速度的旁白');buf[k]=await sound(k);say('')}tempo=v;$('tempo').value=v;draw();panel();again();shown=-1;paint(t)}
 $('addn').onclick=()=>{const s=$('memo').value.trim();if(!s||!ok())return;save('notes/n'+Date.now(),{t:r2(t),text:s,by:'user'});$('memo').value=''};
 function listNotes(){$('notes').replaceChildren(...notes.map(n=>{const d=document.createElement('div'),b=document.createElement('button'),s=document.createElement('span'),x=document.createElement('button');
@@ -188,9 +191,9 @@ const dec=b=>new Promise((y,n)=>ac.decodeAudioData(b,y,n)),sound=async k=>dec(aw
 async function start(keep){
   M=await get('clips.json','json');total=M.frames/M.fps;tempo=M.tempo;$('tempo').value=tempo;
   C=M.clips;for(const c of C){by[c.id]=c;base[c.id]=pick(c);const d=document.createElement('div');d.className='c '+c.kind;d.dataset.i=c.id;d.textContent=c.name;d.tabIndex=0;d.setAttribute('role','button');els[c.id]=d;track.append(d)}
-  draw();const nS=Math.ceil(M.frames/(M.cols*M.rows)),S=C.filter(c=>c.kind==='sfx').map(c=>c.id),job=nS+S.length+1;let got=0;
+  draw();const nS=Math.ceil(M.frames/(M.cols*M.rows)),S=C.filter(c=>c.kind==='sfx').map(c=>c.id),job=nS+S.length+1+new Set(C.map(c=>c.src).filter(Boolean)).size;let got=0;
   const hit=()=>{$('lb').style.width=++got/job*100+'%'};
-  const tmp=[];const q=[...Array(nS).keys()].map(i=>async()=>{tmp[i]=await get('img/s'+String(i).padStart(2,'0')+'.jpg','blob');hit()}).concat([...S,'voice'+Math.round(tempo*100)].map(k=>async()=>{buf[k]=await sound(k);hit()}));
+  const tmp=[];const q=[...Array(nS).keys()].map(i=>async()=>{tmp[i]=await get('img/s'+String(i).padStart(2,'0')+'.jpg','blob');hit()}).concat([...S,...new Set(C.map(c=>c.src).filter(Boolean)),'voice'+Math.round(tempo*100)].map(k=>async()=>{buf[k]=await sound(k);hit()}));
   await Promise.all([1,2,3,4,5].map(async()=>{while(q.length)await q.shift()()}));
   sheets.push(...tmp);$('load').remove();$('play').disabled=false;draw();if(keep.t)t=Math.min(keep.t,total);if(keep.m)$('memo').value=keep.m;show();connect()}
 async function connect(){
@@ -205,7 +208,7 @@ async function connect(){
     lanes();panel();again();shown=-1;if(!playing)paint(t);
     if(!s.metadata.fromCache&&!ready){ready=true;clearTimeout(slow);say('已連上，會自動存檔')}},dead);
   store.collection('notes').onSnapshot(s=>{notes=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.t-b.t);listNotes();draw()},()=>{});
-  store.doc('settings/mix').onSnapshot(s=>{const v=s.data()?.tempo;if(v&&v!==tempo)setTempo(v)},()=>{})}
+  store.doc('settings/mix').onSnapshot(s=>{const v=s.data()?.tempo;if(v&&v!==tempo)setTempo(v);const n=s.data()?.end||'A';if(n!==end&&!busy['settings/mix'])setEnd(n)},()=>{})}
 const hot=window.claude?.hot;hot?.snapshot(()=>({t,m:$('memo').value}));
 const go=d=>start(d||{}).catch(()=>{$('lt').textContent='載入失敗，請重新打開這個網頁'});
 hot?.ready?hot.ready(go):go(hot?.data);
