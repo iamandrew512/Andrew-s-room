@@ -1,9 +1,8 @@
 """小菜打翻酒杯：動畫。ep1_spill_film.py info | one 格… | cut。每秒 24 格；PCT=解析度%。
-場景跟分鏡圖一樣是左右相反擺的，剪接時整張翻面（小菜在左、往右甩）。結尾跟 ep1_coin.py 的開頭疊在一起接。"""
+場景跟分鏡圖一樣是左右相反擺的，剪接時整張翻面（小菜在左、往右甩）。達叔的手也在同一個場景，鏡頭跟著硬幣一路滾過去，不剪不疊。"""
 import math
 import os
 import random
-import re
 import subprocess
 import sys
 
@@ -11,20 +10,11 @@ import ep1_coin as c
 from ep1_coin import FPS, N, R, ROOT, V0, far, glide, lane, sm
 
 OUT = f"{ROOT}/build/spill_f" + ("/t" if os.environ.get("OUTT") else "")      # OUTT=1：試算另外放
-rows = [l.split("|") for l in open(f"{ROOT}/renders/ep1_timing.md") if re.match(r"\| \d", l)]
-K = [next(i for i, r in enumerate(rows) if r[6].strip().startswith(w)) for w in ("他撞翻了酒", "這次", "看的是那杯酒", "達叔撿起")]
-DUR = [float(rows[k][4]) for k in K]
-TXT = [rows[k][6].strip() for k in K]
+STEP = int(os.environ.get("STEP", 2))     # 2＝每秒 12 格的預覽；定案後 STEP=1 補齊中間的格
 HITS = 3.05                              # 拳頭碰到酒杯
-AT = [HITS + .15]
-AT.append(AT[0] + DUR[0] + .45)
-AT.append(AT[1] + DUR[1] + .45)
-ENTER = AT[2] + DUR[2] + .15             # 硬幣滾進畫面
-JOIN = ENTER + 1.15                      # 這一刻＝ep1_coin.py 的 0 秒
-AT.append(JOIN + c.AT[0])
-FADE = .42                               # 兩段疊在一起幾秒（硬幣位置大小都相同，只有背景換）
-TAIL = 2.9                               # 後面接到達叔按住、撥一下
-END = JOIN + TAIL
+ENTER = HITS + 1.10                      # 硬幣跟酒杯同一下被撞出去；杯子倒好它就滾進畫面
+JOIN = ENTER + .55                       # 這一刻＝ep1_coin.py 的 0 秒，之後的滾動、手、鏡頭都照那邊算
+END = JOIN + float(os.environ.get("TAIL", 3.1))
 
 
 def path(keys, t, width=.12):
@@ -128,11 +118,11 @@ def run(todo, S):
             st.pose(rig, t, P((-4, 3)[k % 2], (-9, 3)[k % 2], ((1.25, 1.2), (1.1, .7))[k % 2], away)); t += .85; k += 1
         h = HITS + .10 + .05 * i
         st.pose(rig, h, P(-1, -3, (1.1, .8), away))
-        st.pose(rig, h + .28, P(-9, -10, (1.0, 1.2), away * .5)); st.hold(rig, h + .55)
-        b = HITS + 1.0 + (.0, .75, .4)[i]
-        st.pose(rig, b, P(-4, -5, (1.0, .9), away * .3)); st.pose(rig, b + .75, P(12, bow))
+        st.pose(rig, h + .20, P(-13, -16, (1.0, 1.3), away * .5)); st.hold(rig, h + .22)
+        b = HITS + .36 + (.0, .16, .08)[i]
+        st.pose(rig, b, P(-4, -5, (1.0, .9), away * .3)); st.pose(rig, b + .45, P(12, bow))
         for k in range(5):
-            st.pose(rig, b + 1.9 + k * 1.3, P((10, 13)[k % 2], bow + (-3, 1)[k % 2]))
+            st.pose(rig, b + 1.6 + k * 1.3, P((10, 13)[k % 2], bow + (-3, 1)[k % 2]))
 
     # ---- 小菜的兩隻手（肘、腕、指尖；相對骨盆）
     f = lambda *q: [v for p in q for v in p]
@@ -170,8 +160,8 @@ def run(todo, S):
     man(2.2); h2 = S.palm()
     shots = [(-1, h1 + V((.25, -4.3, .55)), h1 + V((.12, 0, .45))), (.25, h1 + V((.25, -4.2, .55)), h1 + V((.12, 0, .45))), (1.0, h1 + V((.10, -3.3, .55)), h1 + V((.05, 0, .22))),
              (1.3, h1 + V((.10, -3.4, .55)), h1 + V((.05, 0, .24))), (2.15, h2 + V((.0, -5.4, .5)), h2 + V((-.05, 0, .20))), (2.65, h2 + V((-.05, -5.2, .4)), h2 + V((-.15, 0, .15))),
-             (HITS, CUP + V((.22, -4.5, .75)), CUP + V((.14, 0, .72))), (HITS + .40, C + V((.22, -4.2, .58)), C + V((.05, 0, .55))),
-             (HITS + 1.15, C + V((-.1, -3.65, .42)), C + V((-.12, 0, .78))), (99, C + V((-.1, -3.55, .42)), C + V((-.12, 0, .78)))]
+             (HITS, CUP + V((.22, -4.5, .75)), CUP + V((.14, 0, .72))), (HITS + .36, C + V((.22, -4.2, .58)), C + V((.05, 0, .55))),
+             (HITS + .85, C + V((-.1, -3.65, .42)), C + V((-.12, 0, .78))), (99, C + V((-.1, -3.55, .42)), C + V((-.12, 0, .78)))]
     keys = [(t, (*a, *b)) for t, a, b in shots]
     ox = -.02 + C.x + .52 - V0 * (JOIN - ENTER) - far(0)    # 讓硬幣在 ENTER 從畫面邊緣進來
 
@@ -180,9 +170,11 @@ def run(todo, S):
         k = t - JOIN
         full = c.TURNS * math.tau * R
         X = far(k)
-        p = V((-(X) + ox + 2 * far(0) * 0, LANE, TOP + .006 + R))
-        tilt = math.radians(2.2 * math.sin(k * 5.2))
-        D = rot(math.tau * c.spin(0), 4, "Z") @ rot(math.radians(0) + tilt, 4, "X") @ rot(-math.tau * c.TURNS * (1 + X / full), 4, "Y")
+        live = sm(k, c.FLICK + c.PUSH, c.FLICK + .6)
+        th = math.radians(3.5 * live)
+        tilt = math.radians(2.2 * math.sin(k * 5.2) * (1 - sm(k, c.HIT - .3, c.HIT)))
+        p = V((-X + ox, LANE, TOP + .006 + R * math.cos(th)))
+        D = rot(math.tau * c.spin(k), 4, "Z") @ rot(th + tilt, 4, "X") @ rot(-math.tau * c.TURNS * (1 + X / full), 4, "Y")
         az, el, dist, side, rise, cx = lane(k)
         a, q = math.radians(az), math.radians(el)
         at = V((-(cx + side) + ox, LANE, TOP + R + rise))
@@ -190,19 +182,65 @@ def run(todo, S):
         return p, M @ D @ M, pos, at
     ox = (C.x + .50) + far(ENTER - JOIN)
 
-    movers = [x, cam, mug] + [o for o in S.coin if "glow" not in o.name]
-    bones = list(B)
+    # ---- 達叔的手：照 ep1_coin.py 原本的座標擺，再左右反過來放到桌子另一頭
+    m, H = S.m, S.m.pose.bones
+    G_ = lambda: m.matrix_world
+    Q = Matrix.Translation((ox, LANE + 2.1, 0)) @ M
+    stop = V((0, -2.1, TOP + .004))
+    faces.GRIP["point"] = ((86, 98, 64), (84, 98, 64), (82, 96, 62), (50, -10, -6), (26, 32, 0))
+
+    def shift(v):
+        m.matrix_world = Matrix.Translation(v) @ m.matrix_world
+        bpy.context.view_layer.update()
+
+    def fingers(base):
+        p_ = faces.GRIP["point"]
+        faces.GRIP["now"] = (*p_[:3], (base, *p_[3][1:]), p_[4])
+        faces.grip(m, "now")
+        for n in ("finger4_1.L", "finger4_2.L"):
+            H[n].matrix_basis = H[n].matrix_basis @ Matrix.Scale(.62, 4)
+        bpy.context.view_layer.update()
+    at_ = s3.put(m, .15, .25, 3.65, .84, 10)
+    sb.arm(m, "L", at_(-1.3, 2.0), at_(-2.6, 1.6), at_(-3.2, 1.4), .25)
+    H["hand.L"].matrix = H["hand.L"].matrix @ rot(math.pi, 4, "Y")
+    bpy.context.view_layer.update()
+    sb.arm(m, "R", at_(.7, 1.0), at_(-.25, .4), at_(-.6, .4), .25)
+    s3.spin(m, 24)
+    lo, hi = 0, 60
+    for _ in range(12):
+        bend = (lo + hi) / 2
+        fingers(bend)
+        shift(V((stop.x, stop.y, TOP + .006 + 2 * R + .012)) - G_() @ H["finger3_2.L"].tail)
+        low = min((G_() @ H[f"finger{a}_{b}.L"].tail).z for a in range(3) for b in range(3)) - .03
+        lo, hi = (lo, bend) if low > TOP + .004 else (bend, hi)
+    rest, flat = G_().copy(), H["hand.L"].matrix_basis.copy()
+    mbones = [H[n] for n in ("hand.L", *(f"finger{a}_{b}.L" for a in range(5) for b in range(3)))]
+
+    def press(k):
+        """跟 ep1_coin.py 的 desk() 一樣：擱在桌上等 → 按住 → 一撥 → 收走。"""
+        go, out_ = sm(k, c.FLICK - .02, c.FLICK + .20), sm(k, c.FLICK + .04, c.FLICK + 1.0)
+        down = sm(k, c.HIT - .17, c.HIT + .02)
+        W = Matrix.Translation(V((.6 * far(max(k, c.HIT)), 0, .035 * go)) + V((1.0, .15, .42)) * out_) @ rest
+        m.matrix_world = W
+        H["hand.L"].matrix_basis = flat.copy()
+        fingers(bend - 9 * (1 - down) - 26 * sm(k, c.FLICK + .05, c.FLICK + .24))
+        hub = W @ H["hand.L"].head
+        H["hand.L"].matrix = W.inverted() @ Matrix.Translation(hub) @ rot(math.radians(58 * go + 14 * out_), 4, "Z") @ Matrix.Translation(-hub) @ W @ H["hand.L"].matrix
+        bpy.context.view_layer.update()
+        m.matrix_world = Q @ W
+
+    movers = [x, cam, mug, m] + [o for o in S.coin if "glow" not in o.name]
+    bones = list(B) + mbones
     for o in (*movers, *bones):
         o.rotation_mode = "QUATERNION"
     bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
 
     def state(t):
-        for o in (*movers, *bones):
-            pass
         st.apply(t)
         man(t)
         mug.matrix_world = cup_m(t)
         spill(t)
+        press(t - JOIN)
         if t < ENTER - .15:
             p, A = coin_state(t)
             S.place(p, A, .30 * (1 - sm(t, .95, 1.2)))
@@ -212,6 +250,10 @@ def run(todo, S):
             foc = path([(-1, tuple(p)), (99, tuple(p))], t) if t < .9 else None
         else:
             p, A, pos2, at2 = roller(t)
+            on = sm(t - JOIN, c.FLICK + .4, c.FALL - .7)
+            if on:
+                at3 = at2.lerp(p + (at2 - V((-far(t - JOIN) + ox, LANE, TOP + R))), on)
+                pos2, at2 = pos2 + at3 - at2, at3
             S.place(p, A, 0)
         q = path(keys, t, .16)
         pos, at = V(q[:3]), V(q[3:])
@@ -220,7 +262,7 @@ def run(todo, S):
         if t < .9:
             look = p.lerp(hand, sm(t, .5, .9))
         if t >= ENTER - .15:
-            w = glide(((-9, 0), (ENTER + .42, 0), (ENTER + 1.0, 1), (99, 1)), t, .16)       # 先不動，硬幣滾到酒杯前才開始跟
+            w = glide(((-9, 0), (ENTER + .30, 0), (ENTER + .85, 1), (99, 1)), t, .16)       # 先不動，硬幣滾到酒杯前才開始跟
             pos, at = pos.lerp(pos2, w), at.lerp(at2, w)
             look = look.lerp(p, sm(t, ENTER, ENTER + .45))
         cam.matrix_world = Matrix.Translation(pos) @ (at - pos).to_track_quat("-Z", "Y").to_matrix().to_4x4()
@@ -236,7 +278,7 @@ def run(todo, S):
         trail.hide_render = not (t > ENTER and p.x < edge - .02)
         if not trail.hide_render:
             L = min(edge - p.x, .9)
-            trail.matrix_world = Matrix.Translation((p.x, LANE, TOP + .012)) @ Matrix.Diagonal((L, 1 - .4 * sm(L, 0, .9), 1, 1))
+            trail.matrix_world = Matrix.Translation((edge - L, LANE, TOP + .012)) @ Matrix.Diagonal((L, 1 - .4 * sm(L, 0, .9), 1, 1))
         for r, a, b in ((S.cap, .5, .30), (S.lady, .55, .4), (S.youth, .5, .25)):
             talk = abs(math.sin(t * 9 + len(r.name))) * a * (t < HITS + .1)
             faces.mouth(r, talk + b * sm(t, HITS + .12, HITS + .3))
@@ -275,80 +317,24 @@ def run(todo, S):
         bpy.ops.render.render(write_still=True)
 
 
-def sound(path):
-    """酒館人聲、放硬幣、揮手、撞杯、潑酒、杯子晃、硬幣滾；後面接 ep1_coin 的聲音。"""
-    import wave
-
-    import numpy as np
-    sr, n = 48000, int(END * 48000)
-    read = lambda p: np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", p, "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"], capture_output=True, check=True).stdout, np.float32)
-    v = read(f"{ROOT}/renders/voice/旁白_原版.wav")[::-1]
-    rng, T = np.random.default_rng(5), np.arange(n) / sr
-
-    def band(s, lo, hi):
-        F, q = np.fft.rfft(s), np.fft.rfftfreq(len(s), 1 / sr)
-        return np.fft.irfft(F / (1 + (lo / np.maximum(q, 1)) ** 4) / (1 + (q / hi) ** 4), len(s))
-    ramp = lambda a, b: np.clip((T - a) / (b - a), 0, 1)
-    talk = sum(np.interp((np.arange(n) * k + o) % len(v), np.arange(len(v)), v) for k, o in zip(rng.uniform(.62, 1.25, 14), rng.integers(0, len(v), 14)))
-    talk = band(talk, 140, 1100)
-    talk /= np.sqrt((talk ** 2).mean())
-    out = talk * .05 * ramp(0, .3) * (1 - .9 * ramp(HITS + .02, HITS + .22) + .75 * ramp(ENTER + .3, JOIN)) * (T < JOIN + .5)
-    noise = rng.normal(0, 1, n)
-    bump = lambda a, up, down: np.clip((T - a) / up, 0, 1) * np.exp(-np.maximum(T - a - up, 0) / down)
-
-    def ting(at, vol, decay, fs):
-        s = T - at
-        return (s >= 0) * vol * np.exp(-np.maximum(s, 0) / decay) * sum(np.sin(math.tau * f * s) / (i + 1.3) for i, f in enumerate(fs)) * np.minimum(np.maximum(s, 0) * 900, 1)
-    out += ting(.72, .03, .05, (3150, 5230, 7480))
-    out += band(noise, 300, 1400) * .22 * bump(HITS - .22, .20, .04)                       # 揮手
-    out += band(noise, 60, 260) * .9 * bump(HITS, .004, .05)                                # 撞上去
-    for a, w, d in ((0, .20, .16), (.42, .16, .10), (.66, .08, .08), (.86, .05, .06)):
-        out += ting(HITS + a, w, d, (980, 1730, 2650, 4100))
-    out += band(noise, 500, 5000) * .16 * bump(HITS + .06, .10, .16) + band(noise, 900, 3500) * .10 * bump(HITS + .40, .05, .30)
-    go = ramp(ENTER - .1, ENTER + .4) * (T < JOIN)
-    out += band(noise, 900, 4200) * .05 * V0 / 1.2 * go * (.65 + .35 * np.cos((T - JOIN) * V0 / R * 2))
-    c.sound(f"{OUT}/coin.wav")
-    b = read(f"{OUT}/coin.wav")
-    i = int(JOIN * sr)
-    out[i:] += b[:n - i]
-    out *= 1 - ramp(END - .25, END)
-    with wave.open(path, "wb") as w:
-        w.setnchannels(1), w.setsampwidth(2), w.setframerate(sr)
-        w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
-
-
 def grade(job):
     from PIL import Image, ImageOps
 
     import craft
-    from ep1_cut import write
-    W, H = 720, 1280
-    for f in range(N(END))[job[0]::job[1]]:
-        t = f / FPS
-        im = None
-        if t < JOIN + FADE:
-            im = ImageOps.mirror(Image.open(f"{OUT}/{f:04d}.png").convert("L")).resize((W, H), Image.LANCZOS)
-        if f >= N(JOIN):
-            b = Image.open(f"{ROOT}/build/coin2/{f - N(JOIN):04d}.png").convert("L").resize((W, H), Image.LANCZOS)
-            im = Image.blend(im, b, sm(t, JOIN, JOIN + FADE)) if im else b
-        im = craft.finish(im, t, (W, H))
-        for a, d, s in zip(AT, DUR, TXT):
-            if a <= t < a + d:
-                im = write(im, s.replace("，", "，\n", 1) if len(s) > 14 else s, 45, 1027)
-        im.save(f"{OUT}/o/{f:04d}.png")
+    for f in range(0, N(END), STEP)[job[0]::job[1]]:
+        im = ImageOps.mirror(Image.open(f"{OUT}/{f:04d}.png").convert("L")).resize((720, 1280), Image.LANCZOS)
+        craft.finish(im, f / FPS, (720, 1280)).save(f"{OUT}/o/{f // STEP:04d}.png")
 
 
 def cut():
+    """只看畫面：沒有聲音、沒有字幕（使用者要求先弄好畫面）。"""
+    import shutil
     from multiprocessing import Pool
-    os.makedirs(f"{OUT}/o", exist_ok=True)
+    shutil.rmtree(f"{OUT}/o", ignore_errors=True)
+    os.makedirs(f"{OUT}/o")
     with Pool(4) as pool:
         pool.map(grade, [(k, 4) for k in range(4)])
-    sound(f"{OUT}/fx.wav")
-    ins = sum([["-i", f"{ROOT}/build/rough/s{k:02d}.wav"] for k in K], [])
-    chain = "".join(f"[{i + 1}]aresample=48000,adelay={int(a * 1000)}:all=1[a{i}];" for i, a in enumerate(AT))
-    chain += "".join(f"[a{i}]" for i in range(len(K))) + f"[{len(K) + 1}]amix=inputs={len(K) + 1}:normalize=0,apad,atrim=0:{END}[a]"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", f"{OUT}/o/%04d.png", *ins, "-i", f"{OUT}/fx.wav", "-filter_complex", chain, "-map", "0:v", "-map", "[a]",
-                    "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", f"{ROOT}/renders/ep1_spill.mp4"], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS // STEP), "-i", f"{OUT}/o/%04d.png", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", f"{ROOT}/renders/ep1_spill.mp4"], check=True)
 
 
 if __name__ == "__main__":
@@ -358,4 +344,4 @@ if __name__ == "__main__":
     elif sys.argv[1] == "cut":
         cut()
     else:
-        print("frames", N(JOIN + FADE), "end", round(END, 2), "enter", round(ENTER, 2), "join", round(JOIN, 2), [round(a, 2) for a in AT], TXT)
+        print("frames", len(range(0, N(END), STEP)), "end", round(END, 2), "enter", round(ENTER, 2), "join", round(JOIN, 2), "stop", round(JOIN + c.STOP, 2))
