@@ -13,19 +13,23 @@ rows = [l.split("|") for l in open(f"{ROOT}/renders/ep1_timing.md") if re.match(
 K = [next(i for i, r in enumerate(rows) if r[6].strip().startswith(w)) for w in ("達叔撿起", "一個人停下來", "又一個", "等硬幣倒下", "他拿起硬幣")]
 DUR = [float(rows[k][4]) for k in K]
 TXT = [rows[k][6].strip() for k in K]
-STOP = 2.0                               # 手指按住硬幣
-AT = [1.4]
+R, TURNS = .078, 5                       # 硬幣半徑；滾五圈整，停下時圖案剛好是正的
+V0, V1, BRAKE = 1.45, .95, .12           # 滾動：起速、滾到指尖下的速度（等減速）、被手指按停要幾秒
+HIT = (TURNS * math.tau * R - V1 * BRAKE / 2) / ((V0 + V1) / 2)      # 碰到手指
+STOP = HIT + BRAKE
+AT = [.3]
 for d in DUR[:3]:
     AT.append(AT[-1] + d + .5)
-FLICK = AT[0] + 2.1                      # 「在桌上輕輕一轉」
+FLICK = STOP + .16                       # 停住，馬上撥（「輕輕一轉」）
+PUSH = .10                               # 手指帶著硬幣加速的時間
 FALL = AT[3] + DUR[3]                    # 倒下，立刻全黑
 GLOW = FALL + 1.5                        # 安靜 1.5 秒才發光
 TOUCH = GLOW + 1.3                       # 手指捏住
 UP = TOUCH + 3.0
 AT.append(TOUCH + .1)
 END = UP + 1.3
-DIST, LENS, R = 2.4, 50, .078
-TURNS = 5                                # 滾五圈整，停下時圖案剛好是正的
+DIST, LENS = 2.4, 50
+AZ = -32                                 # 俯視時鏡頭繞到的角度
 N = lambda s: int(round(s * FPS))
 
 
@@ -35,24 +39,39 @@ def sm(t, a, b):
 
 
 def roll(t):
-    """滾了幾成（0–1）：等速滾，快到手指下才慢下來。"""
-    u = min(max(t / STOP, 0), 1)
-    return u * 1.25 if u < .6 else 1 - (1 - u) ** 2 * (.25 / .16)
+    """滾了幾成（0–1）：桌面摩擦等減速，碰到手指後很快煞停。速度全程連續。"""
+    full = TURNS * math.tau * R
+    a = min(t, HIT)
+    x = V0 * a - (V0 - V1) * a * a / (2 * HIT)
+    b = min(max(t - HIT, 0), BRAKE)
+    return (x + V1 * b - V1 * b * b / (2 * BRAKE)) / full
 
 
 def spin(t):
-    """轉的角度（圈）：起手快、慢慢變慢，倒下前晃得急，最後停在整數圈。"""
-    s = min(max(t - FLICK, 0), FALL - FLICK)
-    L = FALL - FLICK
-    w = sm(t, FALL - 1.3, FALL)
-    f = lambda s, w: 3.1 * s - .95 * s * s / L + 2.5 * w ** 3
-    back = .16 * sm(t, FLICK - .6, FLICK - .15) * (1 - sm(t, FLICK - .1, FLICK + .08))   # 蓄力：先被手指往回帶一點
-    return f(s, w) * round(f(L, 1)) / f(L, 1) - back
+    """轉了幾圈：手指推的瞬間加速，放手後摩擦慢慢減速，快倒時晃得越來越急；停在鏡頭看是正的角度。"""
+    w0, tau, L = 4.4, 4.2, FALL - FLICK
+
+    def f(s):
+        push = w0 * min(s, PUSH) ** 2 / (2 * PUSH)
+        free = max(s - PUSH, 0)
+        return push + w0 * tau * (1 - math.exp(-free / tau)) + 2.5 * sm(s, L - 1.3, L) ** 3
+    goal = round(f(L)) - .5 + AZ / 360                        # 滾的時候月亮面朝鏡頭（星星八角對稱，滾起來像沒在轉）
+    return .5 + f(min(max(t - FLICK, 0), L)) * goal / f(L)
 
 
-def twist(t):
-    """手繞著指尖轉幾度：往回蓄力 → 快速一撥 → 慢慢回正。"""
-    return -30 * sm(t, FLICK - .6, FLICK - .15) + 72 * sm(t, FLICK - .1, FLICK + .1) - 42 * sm(t, FLICK + .3, FLICK + .9)
+def glide(keys, t, width=.30):
+    """把幾個關鍵值連成一條平滑曲線（高斯平均），速度不會突然變。"""
+    total = val = 0
+    for i in range(-12, 13):
+        u, w = t + i / 12 * 2.2 * width, math.exp(-.5 * (i / 12 * 2.2) ** 2)
+        k = next((n for n, q in enumerate(keys) if q[0] >= u), len(keys))
+        if k in (0, len(keys)):
+            v = keys[0 if k == 0 else -1][1]
+        else:
+            (a, x), (b, y) = keys[k - 1], keys[k]
+            v = x + (y - x) * (u - a) / (b - a)
+        total, val = total + w, val + w * v
+    return val / total
 
 
 def render(frames, out):
@@ -65,8 +84,6 @@ def render(frames, out):
 
     TOP = s3.TOP
     faces.GRIP["point"] = ((86, 98, 64), (84, 98, 64), (82, 96, 62), (50, -10, -6), (26, 32, 0))      # 3 號是食指、4 號拇指
-    faces.GRIP["flick"] = (*faces.GRIP["point"][:3], (18, -14, -12), faces.GRIP["point"][4])
-    faces.GRIP["load"] = (*faces.GRIP["point"][:3], (66, 4, 6), faces.GRIP["point"][4])
     sb.POSE = 1
     m, x = sb.load()
     cap, lady, youth = s3.cast(m, "cap", "lady", "youth")
@@ -113,6 +130,18 @@ def render(frames, out):
     wood = s3.lit("board_wood", (.60, .42, .20), .55, .9, (.25, 3.0, 1), .30)
     board = sb.mesh("board", [Vector((u, v, TOP + .004)) for u, v in ((-3.08, -3.55), (3.08, -3.55), (3.08, -.62), (-3.08, -.62))], [(0, 1, 2, 3)], wood)
     coin = s3.coin_solid(c)
+    for o in coin:
+        o.data.transform(Matrix.Translation(-c) @ o.matrix_world)
+        o.rotation_mode = "QUATERNION"
+
+    nt = wood.node_tree
+    gloss, add = nt.nodes.new("ShaderNodeBsdfAnisotropic"), nt.nodes.new("ShaderNodeAddShader")
+    gloss.inputs["Color"].default_value = (.30, .27, .22, 1)
+    gloss.inputs["Roughness"].default_value = .22
+    plug = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL").inputs["Surface"]
+    nt.links.new(plug.links[0].from_socket, add.inputs[0])
+    nt.links.new(gloss.outputs[0], add.inputs[1])
+    nt.links.new(add.outputs[0], plug)
 
     # ---- 所有會亮的東西（硬幣除外）都接上總開關，黑畫面靠它慢慢亮回來
     dim = []
@@ -141,7 +170,7 @@ def render(frames, out):
 
     cam = sc.camera
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 1080, 1920, int(os.environ.get("PCT", 27))
-    sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.denoiser = 8, True, "OPENIMAGEDENOISE"
+    sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.denoiser = 12, True, "OPENIMAGEDENOISE"
     sc.render.use_persistent_data = True
 
     def shoot(pos, at, path):
@@ -156,58 +185,132 @@ def render(frames, out):
     def place(p, mat, glow):
         for o in coin:
             if "glow" in o.name:
-                o.matrix_world = Matrix.Translation(p) @ Matrix.Scale(max(glow, .01), 4) @ Matrix.Translation(-c)
+                o.matrix_world = Matrix.Translation(p) @ Matrix.Scale(max(glow, .01), 4)
                 o.hide_render = glow <= 0
             else:
-                o.matrix_world = Matrix.Translation(p) @ mat @ Matrix.Translation(-c)
+                o.matrix_world = Matrix.Translation(p) @ mat
 
     def shift(v):
         m.matrix_world = Matrix.Translation(v) @ m.matrix_world
         bpy.context.view_layer.update()
+
+    B = m.pose.bones
+    hand = [B[n] for n in ("hand.L", *(f"finger{a}_{b}.L" for a in range(5) for b in range(3)))]
+
+    def fingers(base):
+        g = faces.GRIP["point"]
+        faces.GRIP["now"] = (*g[:3], (base, *g[3][1:]), g[4])
+        faces.grip(m, "now")
+        for q in ("finger4_1.L", "finger4_2.L"):            # 拇指收在拳頭上（朝鏡頭彎，看起來較短）
+            B[q].matrix_basis = B[q].matrix_basis @ Matrix.Scale(.62, 4)
+        bpy.context.view_layer.update()
+
+    # 手擱在桌上：找出食指該彎幾度，拳頭才剛好碰到桌面、指尖剛好在硬幣上緣
+    st.apply(0)
+    lo, hi = 0, 60
+    for _ in range(12):
+        bend = (lo + hi) / 2
+        fingers(bend)
+        shift(Vector((c.x, c.y, TOP + .006 + 2 * R + .012)) - G(m) @ B["finger3_2.L"].tail)
+        low = min((G(m) @ B[f"finger{a}_{b}.L"].tail).z for a in range(3) for b in range(3)) - .03
+        lo, hi = (lo, bend) if low > TOP + .004 else (bend, hi)
+    rest = G(m).copy()
+    print("BEND", round(bend, 1), round(low - TOP, 3))
+    full = TURNS * math.tau * R
+
+    def desk(t):
+        """桌上那段在 t 秒的樣子：硬幣、手、鏡頭。"""
+        t = min(t, FALL)
+        st.apply(t)
+        k, wob = roll(t), sm(t, FALL - 1.3, FALL)
+        X = -(1 - k) * full
+        live = sm(t, FLICK + PUSH, FLICK + .6)
+        th = math.radians(90 * wob ** 2.2 + 3.5 * live * (1 - wob))
+        tilt = math.radians(2.2 * math.sin(t * 5.2) * (1 - sm(t, HIT - .3, HIT)))              # 滾的時候微微左右晃
+        mat = rot(math.tau * spin(t), 4, "Z") @ rot(th + tilt, 4, "X") @ rot(-TURNS * math.tau * k, 4, "Y")
+        p = Vector((c.x + X, c.y, TOP + .006 + R * max(math.cos(th), .12)))
+        place(p, mat, 0)
+        # 手：一直擱在桌上，食指微抬；硬幣到了落下按住，手被帶動一點點，接著手腕一撥就順勢收走
+        down, go, out_ = sm(t, HIT - .17, HIT + .02), sm(t, FLICK - .02, FLICK + .20), sm(t, FLICK + .04, FLICK + 1.0)
+        fingers(bend - 9 * (1 - down) - 26 * sm(t, FLICK + .05, FLICK + .24))
+        give = .6 * -(1 - roll(max(t, HIT))) * full
+        W = Matrix.Translation(Vector((give, 0, .035 * go)) + Vector((1.0, .15, .42)) * out_) @ rest
+        hub = W @ B["hand.L"].head
+        ang = 58 * go + 14 * out_
+        B["hand.L"].matrix = W.inverted() @ Matrix.Translation(hub) @ rot(math.radians(ang), 4, "Z") @ Matrix.Translation(-hub) @ W @ B["hand.L"].matrix
+        m.matrix_world = W
+        bpy.context.view_layer.update()
+        # 鏡頭：貼著桌面迎著硬幣 → 繞到側面 → 一邊環繞一邊升到正上方，從頭到尾沒有停
+        far = lambda t: -(1 - roll(max(t, 0))) * full if t > 0 else -full + V0 * t
+        cx = sum(far(t + q / 10) * math.exp(-.5 * (q / 2.5) ** 2) for q in range(-6, 7)) / sum(math.exp(-.5 * (q / 2.5) ** 2) for q in range(-6, 7))
+        top = FALL - .7
+        az = glide(((-1, 66), (0, 54), (HIT, 10), (FLICK + .6, -4), (top, AZ), (99, AZ)), t)
+        el = glide(((-1, 7), (0, 6), (HIT, 3.5), (FLICK + .2, 6), (top, 89.95), (99, 89.95)), t)
+        dist = glide(((-1, 1.5), (0, 1.55), (HIT, 2.15), (FLICK + .5, 2.0), (top, DIST), (99, DIST)), t)
+        side = glide(((0, .10), (HIT - .4, .16), (FLICK + .2, .17), (FLICK + 1.2, 0), (99, 0)), t)
+        rise = glide(((0, .10), (HIT, .16), (FLICK + .4, .14), (top, 0), (99, 0)), t)
+        on = sm(t, FLICK + .4, top)
+        a, e_ = math.radians(az), math.radians(el)
+        at = Vector((cx, c.y, TOP + R)).lerp(p, on) + Vector((side, 0, rise))
+        pos = at + Vector((math.sin(a) * math.cos(e_), -math.cos(a) * math.cos(e_), math.sin(e_))) * dist
+        return pos, at, p, el
+
+    movers = [o for o in coin if "glow" not in o.name] + [m, cam]
+    prefs = bpy.context.preferences.edit
+    prefs.keyframe_new_interpolation_type = "LINEAR"
+    m.rotation_mode = cam.rotation_mode = "QUATERNION"
+
+    def blurred(t):
+        """拿快門開、關兩個時間點的姿勢打關鍵格，讓 Cycles 算真的動態模糊。"""
+        shots = []
+        for dt in (-.36 / FPS, .36 / FPS):
+            pos, at, p, el = desk(t + dt)
+            cam.matrix_world = Matrix.Translation(pos) @ (at - pos).to_track_quat("-Z", "Y").to_matrix().to_4x4()
+            shots.append(([o.matrix_world.copy() for o in movers], [b.matrix_basis.copy() for b in hand]))
+        first = {}
+        for fr, (objs, bones) in zip((0, 2), shots):
+            for o, M in (*zip(movers, objs), *zip(hand, bones)):
+                o.rotation_mode = "QUATERNION"
+                l, q, sc_ = M.decompose()
+                key = o.name
+                if key in first:
+                    q.make_compatible(first[key])
+                first[key] = q
+                o.location, o.rotation_quaternion, o.scale = l, q, sc_
+                for ch in ("location", "rotation_quaternion", "scale"):
+                    o.keyframe_insert(ch, frame=fr)
+        sc.render.use_motion_blur, sc.render.motion_blur_shutter = True, 2.0
+        sc.frame_set(1)
+        return at, p, el
+
+    def unkey():
+        for o in movers:
+            o.animation_data_clear()
+        sc.render.use_motion_blur = False
 
     for f in frames:
         t = f / FPS
         path = f"{out}/{f:04d}.png"
         if os.path.exists(path):
             continue
+        unkey()
         if t < FALL + 1 / FPS:                              # ---- 桌上
             fell = t >= FALL
-            t = min(t, FALL)
-            st.apply(t)
-            if t < FLICK - .1:                              # 蓄力時食指彎、撥出去時彈直
-                faces.grip(m, "point", other="load", mix=sm(t, FLICK - .6, FLICK - .15))
+            pos, at, p, el = desk(t)
+            level(0 if fell else 1, 0 if fell else .22 + .78 * sm(el, 12, 70))
+            board.hide_render = fell
+            s3.follow(e.behind(pos, at) if el < 60 else pos.lerp(Vector((.2, -9, 5)), .9))
+            if not fell:
+                blurred(t)
+            cam.data.lens = LENS
+            cam.data.dof.focus_distance = (p - pos).length
+            cam.data.dof.aperture_fstop = .5
+            if fell:
+                shoot(pos, at, path)
             else:
-                faces.grip(m, "load", other="flick", mix=sm(t, FLICK - .1, FLICK + .1))
-            for q in ("finger4_1.L", "finger4_2.L"):          # 拇指收在拳頭上（朝鏡頭彎，看起來較短）
-                m.pose.bones[q].matrix_basis = m.pose.bones[q].matrix_basis @ Matrix.Scale(.62, 4)
-            k = roll(t)
-            X = -(1 - k) * TURNS * math.tau * R
-            wob = sm(t, FALL - 1.3, FALL)
-            th = math.radians(90) * wob ** 2.2
-            if t < FLICK - .6:
-                mat = rot(TURNS * math.tau * k, 4, "Y")
-            else:
-                mat = rot(math.tau * spin(t), 4, "Z") @ rot(th, 4, "X")
-            p = Vector((c.x + X, c.y, TOP + .006 + R * max(math.cos(th), .12)))
-            place(p, mat, 0 if fell else .4)
-            # 食指：伸進來按住，再撥開
-            a, pop, b = sm(t, STOP - .75, STOP), sm(t, FLICK - .03, FLICK + .14), sm(t, FLICK + .35, FLICK + 1.05)
-            push = -.008 * sm(t, STOP, STOP + .12) * (1 - pop)
-            goal = Vector((c.x, c.y, TOP + .006 + 2 * R + .012 + push)) + Vector((.55, .1, .75)) * (1 - a) + Vector((.10, -.05, .17)) * pop + Vector((.85, .1, .5)) * b
-            pb, W = m.pose.bones["hand.L"], G(m)               # 主要靠手腕撥，身體只帶一點點
-            hub = W @ pb.head
-            pb.matrix = W.inverted() @ Matrix.Translation(hub) @ rot(math.radians(.85 * twist(t)), 4, "Z") @ Matrix.Translation(-hub) @ W @ pb.matrix
-            m.matrix_world = Matrix.Translation(hub) @ rot(math.radians(.1 * twist(t)), 4, "Z") @ Matrix.Translation(-hub) @ W
-            bpy.context.view_layer.update()
-            shift(goal - G(m) @ m.pose.bones["finger3_2.L"].tail)
-            u = sm(t, FLICK + .5, FALL - 1.0)
-            pan = .19 * sm(t, STOP - .7, STOP) * (1 - sm(t, FLICK + .4, FLICK + 1.3))       # 按住時往右帶一點，整隻手入鏡
-            at = p + Vector((pan, 0, .17 * (1 - u)))
-            el = math.radians(7 + 82.95 * u - 5 * pan / .19)        # 按住時鏡頭低一點，拳頭才會落在亮的背景上
-            pos = at + Vector((0, -math.cos(el), math.sin(el))) * DIST
-            level(0 if fell else 1, 0 if fell else .10 + .9 * sm(u, .05, .75))
-            m.hide_render = False
-            s3.follow(pos.lerp(Vector((.2, -9, 5)), .9))
+                sc.render.filepath = path
+                bpy.ops.render.render(write_still=True)
+            continue
         else:                                               # ---- 手上
             st2.apply(t)
             faces.grip(m, "relax", other="pinch", mix=sm(t, TOUCH - .45, TOUCH))
