@@ -45,12 +45,9 @@ def join(parts, fade):
     n = int(fade * SR)
     out = parts[0]
     for p in parts[1:]:
-        u = np.linspace(0, math_pi / 2, n)
+        u = np.linspace(0, np.pi / 2, n)
         out = np.concatenate([out[:-n], out[-n:] * np.cos(u) + p[:n] * np.sin(u), p[n:]])
     return out
-
-
-math_pi = np.pi
 
 
 def level(x, db=-18):
@@ -74,12 +71,18 @@ def sounds():
     x = load(A + "coin_roll_1.mp3", "highpass=f=120")
     save("roll", level(cut(join([x[int(1.0 * SR):int(6.1 * SR)], x[int(1.3 * SR):int(6.1 * SR)]], .4), 0, 9.4, .15, .03)))
     x = load(A + "coin_spin_1.mp3")
-    on, off, want = .78, 5.80, 7.32
-    a, b, fade = 1.5, 2.75, .25
-    need, parts = want - (off - on), [x[int(on * SR):int(b * SR)]]
-    parts += [x[int(a * SR):int(b * SR)], x[int((b - fade - (need - (b - a - fade)) - 0) * SR):]]
-    y = join(parts, fade)
-    save("spin", level(cut(y, 0, want + .35, .004, .3)))
+    # 錄音裡 0.78 撥、約 2.85 開始歪、5.80 躺平（歪了快 3 秒），畫面只歪 1.3 秒（20.91–22.21）：
+    # 平穩轉的 1.5–2.65 接長，倒下只取最後 1.35 秒，前面淡進來
+    want, fall, fade = 7.32, 1.35, .2                       # 撥下去到躺平、倒下的聲音、接縫
+    S = lambda a, b: x[int(a * SR):int(b * SR)].copy()
+    y = S(.78, 2.65)
+    need = int((want - fall + fade) * SR)
+    while len(y) < need:
+        y = join([y, S(1.5, 2.65)], fade)
+    tail = S(5.80 - fall, 6.15)
+    n = int(.5 * SR)
+    tail[:n] *= np.linspace(.45, 1, n)
+    save("spin", level(cut(join([y[:need], tail], fade), 0, want + .33, .004, .3)))
     save("ding", level(cut(load(A + "coin_ding_1.mp3"), .035, 1.0, .002, .2)))
     for v in (1.1, 1.2, 1.3):
         save(f"voice{round(v * 100)}", load(f"{ROOT}/renders/voice/旁白_第二版.wav", f"atempo={v},volume=4.5dB,alimiter=limit=0.89:level=0"))

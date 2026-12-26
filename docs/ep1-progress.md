@@ -117,3 +117,4 @@
 - 網頁：https://claude.ai/artifact/6MUGdTuc9aCuav4saN61WE （只有使用者看得到）。使用者用手機拖旁白和音效，自動存檔；Claude 用 `db_list` 讀 `clips`（t 開始秒、vol 音量、on 開關、gap 句中停頓倍數、len 音效長度）、`settings`（tempo）、`notes`（對畫面的留言）。沒動過的方塊不在存檔裡，位置看 `editor/clips.json`。
 - 做法：使用者先把聲音調順、留言哪裡畫面不夠長，再一次改畫面，最後照他存的位置混音。**他說調好之前不要動他的位置，也不要重算影片。**
 - 檔案：`editor/index.html`、`scripts/ep1_editor_clips.py`（初始位置）、`scripts/ep1_editor_media.py`（`sounds` 剪音效和旁白，`img` 拼畫面，要先有 build/）。
+- 使用者在 19.9 秒留言「倒下的聲音接不上」：錄音倒下拖 3 秒、畫面 1.3 秒。已重剪 spin（倒下只留 1.35 秒），方塊從他拉的 15.39 移回 14.89（撥下去那一刻），等他聽。他把旁白速度選成 1.1。
