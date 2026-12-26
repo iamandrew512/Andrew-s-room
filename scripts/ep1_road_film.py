@@ -202,6 +202,17 @@ def run(todo, S):
             (SHUT + .1, rest + V((0, -1.02, .72)), rest + V((0, 0, .02)), 50, rest), (99, rest + V((0, -1.02, .72)), rest + V((0, 0, .02)), 50, rest)]
     KEYS = [(t, (*p, *a, l, *q)) for t, p, a, l, q in KEYS]
 
+    # 提燈正面以外的玻璃：剛接過來時跟酒館的牆一樣暗，再慢慢亮起來（窗戶只有中間一片梯形）
+    side = sb.emis("lamp_side", (1.0, .88, .52))
+    side_v = next(n for n in side.node_tree.nodes if n.type == "EMISSION").inputs["Strength"]
+    act(0)
+    for o, _ in S.lamp:
+        if o.name.split(".")[0] == "lamp":
+            o.data.materials.append(side)
+            ys = [(o.matrix_world @ q.center).y for q in o.data.polygons]
+            for q, y in zip(o.data.polygons, ys):
+                q.material_index = int(y > min(ys) + .02)
+
     for n in todo:
         t = n / FPS
         file = f"{OUT}/{n:04d}.png"
@@ -215,6 +226,7 @@ def run(todo, S):
         if near > 0:
             q = LA()
             pos, at, foc, lens = pos.lerp(q + V((0, -1.0, 0)), near), at.lerp(q, near), foc.lerp(q, near), lens + (46 - lens) * near
+        side_v.default_value = .45 + .55 * sm(t, .05, .7)
         p, q = coin_at(t)
         face = rot(math.radians(-62), 4, "X")                 # 躺在手心，稍微朝鏡頭
         spin = rot(math.radians(-200 * (1 - q)), 4, "X") if q < 1 else Matrix.Identity(4)

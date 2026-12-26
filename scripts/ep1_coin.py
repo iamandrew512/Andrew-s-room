@@ -133,37 +133,19 @@ def render(frames, out):
     cap, lady, youth = s3.cast(m, "cap", "lady", "youth")
     rot = Matrix.Rotation
     s3.arena(.92, ((238, .8),) if LANTERN else ((112, 1.0), (238, .8)))
-    # 左邊那扇窗就是提燈的一個面：把達叔那盞燈從正面看到的樣子壓平、放大 5 倍貼在牆上。
+    # 左邊那扇窗就是提燈的一個面：一片梯形玻璃加一圈框，大小照夜路第 0 格量的，放大 5 倍貼在牆上。
     # 鏡頭停在 5 倍距離時，畫面跟夜路第 0 格（鏡頭離燈 1 個單位）完全一樣，直接接過去。
     K, away = 5.0, Vector((math.cos(math.radians(112)), math.sin(math.radians(112)), 0))
     MO, right = e.wall(112, 12.70, 6.9), Vector((away.y, -away.x, 0))
     pane = None
     if LANTERN:
-        old = set(bpy.data.objects)
         ink, glass = sb.emis("window_frame", (.150, .118, .070)), sb.emis("coin_window", (1.0, .88, .52))      # coin_ 開頭：不接總開關，亮度自己管
         pane = next(n for n in glass.node_tree.nodes if n.type == "EMISSION").inputs["Strength"]
-        s3.lathe(0, 0, .25, [(.3, 0), (.23, .07)], ink, "wcap", 6)
-        flat = lambda pts, mat, y: sb.mesh("wflat", [Vector((u * (1 + y), y, v * (1 + y))) for u, v in pts], [tuple(range(len(pts)))], mat)      # 直接給畫面上的位置
-        arch = lambda w, h, z0: [(w, z0)] + [(w * math.cos(math.pi * k / 32), .27 + h * math.sin(math.pi * k / 32)) for k in range(33)] + [(-w, z0)]
-        flat(arch(.300, .355, -.375), ink, .60)                 # 圓拱窗框
-        edge = arch(.335, .392, -.41)
-        s3.limb([Vector((u * 1.5, .5, v * 1.5)) for u, v in edge + edge[:1]], [.011] * (len(edge) + 1), ink)      # 外圈細線，跟其他窗戶一樣
-        ring = lambda cx, cz, r: [(cx + r * math.cos(math.tau * k / 24), cz + r * math.sin(math.tau * k / 24)) for k in range(24)]
-        for k in range(6):                                      # 上面的小圓花窗
-            flat(ring(.052 * math.cos(math.tau * k / 6), .485 + .052 * math.sin(math.tau * k / 6), .021), glass, .40)
-        flat(ring(0, .485, .021), glass, .40)
-        s3.lathe(0, 0, -.25, [(.19, 0), (.24, .5)], glass, "wglass", 6)
-        s3.lathe(0, 0, -.32, [(.27, 0), (.27, .07)], ink, "wbase", 6)
-        for i in range(6):
-            a = math.tau * i / 6
-            s3.limb([(.21 * math.cos(a), .21 * math.sin(a), -.25), (.26 * math.cos(a), .26 * math.sin(a), .25)], [.025, .025], ink)
-        bpy.context.view_layer.update()
-        for o in set(bpy.data.objects) - old:
-            W = o.matrix_world.copy()
-            for v in o.data.vertices:
-                q = W @ v.co
-                d = 1 + q.y
-                v.co = W.inverted() @ (MO - away * K + (away - right * (q.x / d) + Vector((0, 0, q.z / d))) * (K * (1 + .03 * q.y)))      # 夜路會翻面，所以左右先反
+
+        def flat(pts, mat, lift):                               # pts：停下來那格的畫面位置（離中心幾度的正切值）
+            sb.mesh("window", [MO - away * K + (away + right * u + Vector((0, 0, v))) * (K - lift) for u, v in pts], [(0, 1, 2, 3)], mat)
+        flat(((-.2055, .400), (.2055, .400), (.152, -.385), (-.152, -.385)), ink, 0)
+        flat(((-.137, .3156), (.137, .3156), (.0985, -.299), (-.0985, -.299)), glass, .04)
     wink = [.4]
     sc, st, st2 = bpy.context.scene, e.Stage(), e.Stage()
     G = lambda o: o.matrix_world
