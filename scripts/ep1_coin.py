@@ -37,7 +37,9 @@ AT.append(AT[6] + DUR[6] + .5)           # 全場的人都驚呆了。
 GASP = AT[6] + .85
 END = AT[7] + DUR[7] + .9
 LANTERN = bool(os.environ.get("LANTERN"))   # LANTERN=1：左邊的窗戶換成跟提燈的面一樣（算 build/coin3）
-AWAY, LAST = END - .75, END + 1.35        # 鏡頭離開、貼到提燈
+AWAY = END - .45                          # 全場驚呆之後：鏡頭往左移到小菜（+1.9 到、停住看他沮喪）→ 從他肩上越過 → 停在窗戶
+SAD, OVER, LAST = AWAY + 1.9, AWAY + 4.3, AWAY + 6.5
+STOPPED = LAST + .45                      # 停穩＝接夜路第 0 格
 DIST, LENS = 2.4, 50
 AZ = -32                                 # 俯視時鏡頭繞到的角度
 N = lambda s: int(round(s * FPS))
@@ -195,6 +197,9 @@ def render(frames, out):
         st2.hold(rig, SHUT); st2.pose(rig, OPEN + .4 + d, P(3, 6, x=(-.30, -.25, 0)[i])); st2.hold(rig, GASP + d * .6)
         st2.pose(rig, GASP + .5 + d * .6, P(stun[i][0] - 3, -10, *stun[i][1:], x=far[i])); st2.pose(rig, GASP + 1.1 + d, P(stun[i][0], -5, *stun[i][1:], x=far[i]))
         st2.pose(rig, END + .5, P(stun[i][0] + 1.5, -4, *stun[i][1:], x=far[i]))
+        for k in range(1, 7):                               # 鏡頭移到小菜的時候，大家還在驚嘆
+            q = k % 2
+            st2.pose(rig, END + .5 + .75 * k + .13 * i, P(stun[i][0] + (-2, 3)[q], (-6, -1)[q], *[(u + (.05, -.06)[q], v + (.10, -.12)[q]) for u, v in stun[i][1:]], x=far[i]))
 
     flat_hand = m.pose.bones["hand.L"].matrix_basis.copy()
 
@@ -362,6 +367,35 @@ def render(frames, out):
     def palm():
         return (G(m) @ B["hand.L"].head).lerp(G(m) @ B["hand.L"].tail, .95) + Vector((0, -.06, .05))
 
+    if LANTERN:                                             # 跟打翻酒杯那段同一張長桌：小菜在左邊那頭，酒杯還倒在他面前
+        for o in [o for o in sc.objects if o.name.startswith(("table", "cloth", "rim", "board"))]:
+            for v in o.data.vertices:
+                w = o.matrix_world @ v.co
+                if w.x < -1:
+                    w.x -= 4.52
+                    v.co = o.matrix_world.inverted() @ w
+        s3.mug(0, 0, 0, kind="goblet")
+        mug = next(o for o in reversed(sc.collection.objects[:]) if o.type == "EMPTY" and o.name.startswith("mug"))
+        bpy.context.view_layer.update()
+        T = rot(math.radians(20), 4, "Z") @ rot(math.radians(96), 4, "Y") @ Matrix.Scale(.62, 4)
+        low = min((T @ mug.matrix_world.inverted() @ k.matrix_world @ v.co).z for k in mug.children for v in k.data.vertices)
+        mug.matrix_world = Matrix.Translation((-5.9 + 1.45, -2.2, TOP + .005 - low)) @ T
+
+    def glum(t):
+        """小菜：看著大家為達叔驚呼 → 肩膀垮下來，頭慢慢低下去，嘆一口氣。"""
+        k = glide(((0, 0), (SAD - .5, 0), (SAD + 1.0, 1), (99, 1)), t, .22)
+        sigh = math.sin(math.pi * min(max((t - SAD - .9) / 1.1, 0), 1))
+        X, Y, Z = -5.9, -1.0, .84
+        at = s3.put(x, X, Y, s3.FLOOR + 4.1 * Z, Z, -2 - 5 * k + 1.2 * sigh, True)
+        sb.aim(x, "neck", *at(.22 + .33 * k, 2.85 - .35 * k + .05 * sigh), Y)
+        sb.aim(x, "head", *at(.45 + .70 * k, 3.35 - 1.05 * k + .05 * sigh), Y)
+        sb.arm(x, "L", at(.30, .75), at(.85, .30), at(1.25, .20), Y)
+        sb.arm(x, "R", at(.05, .75), at(.55, .28), at(.95, .18), Y)
+        s3.spin(x, 20)
+        faces.mouth(x, 0)
+        for side in "LR":
+            faces.grip(x, "relax", side=side)
+
     def air(t):
         """拿起之後在 t 秒的樣子：手、硬幣、觀眾的嘴、鏡頭。"""
         st2.apply(t)
@@ -392,13 +426,18 @@ def render(frames, out):
         dist = DIST + 3.1 * back - 1.55 * near - .35 * sm(t, OPEN + .3, GASP + .3) + 7.4 * wide
         turn = math.radians(-7 * back + 4 * near + 3 * wide)
         pos = at + Vector((math.sin(turn) * dist, -math.cos(turn) * dist, .05 * back - .5 * wide))
-        if t > AWAY - .5:                                   # 從大家頭上飛過去，貼到窗外的提燈
-            u, v = glide(((AWAY, 0), (LAST, 1), (99, 1)), t, .30), glide(((AWAY - .1, 0), (LAST - .8, 1), (99, 1)), t, .30)
+        if LANTERN:
+            glum(t)
+        if LANTERN and t > AWAY - 1.2:
             goal = MO - away * K
-            wink[0] = .4 + .6 * sm(t, AWAY + .4, LAST)
-            pos = pos.lerp(goal, u) + Vector((0, 0, 9.5 * u * u * (1 - u)))
-            at = at.lerp(MO, v)
-            return pos, at, p.lerp(MO, v), LENS - 14 * wide + 10 * u
+            ways = ((0, pos, at, 36, at), (AWAY, pos, at, 36, at), (AWAY + 1.0, (-2.6, -10.6, 5.5), (-3.1, 0, 5.75), 38, (-3, -1, 6)),
+                    (SAD, (-4.50, -8.5, 5.80), (-4.80, 0, 5.90), 42, (-5.3, -.8, 5.7)), (OVER - .5, (-4.55, -7.7, 5.80), (-4.85, 0, 5.90), 42, (-5.3, -.8, 5.7)),
+                    (OVER + .7, (-4.30, -3.8, 7.1), MO + Vector((-.1, 0, -.2)), 40, MO), (OVER + 1.35, (-3.95, .4, 7.6), MO, 43, MO),
+                    (LAST, goal, MO, 46, MO), (99, goal, MO, 46, MO))
+            ways = [(k, (*u, *v, l, *w)) for k, u, v, l, w in ways]
+            v = [glide([(k, q[i]) for k, q in ways], t, .30) for i in range(10)]
+            wink[0] = .4 + .6 * sm(t, OVER + .4, LAST)
+            return Vector(v[:3]), Vector(v[3:6]), Vector(v[7:]), v[6]
         return pos, at, p, LENS - 14 * wide
 
     movers = [o for o in coin if "glow" not in o.name] + [m, cam]
@@ -433,48 +472,6 @@ def render(frames, out):
             o.animation_data_clear()
         sc.render.use_motion_blur = False
 
-    if os.environ.get("SAD"):                                # 分鏡用：全場驚呆後，鏡頭移到桌子另一頭沮喪的小菜，再到他身後的窗
-        air(END)
-        for o in [o for o in sc.objects if o.name.startswith(("table", "cloth", "rim", "board"))]:      # 跟打翻酒杯那段同一張長桌，小菜在左邊那頭
-            for v in o.data.vertices:
-                w = o.matrix_world @ v.co
-                if w.x < -1:
-                    w.x -= 4.52
-                    v.co = o.matrix_world.inverted() @ w
-        X, Y, Z = -5.9, -1.0, .84
-        at = s3.put(x, X, Y, s3.FLOOR + 4.1 * Z, Z, -7, True)
-        sb.aim(x, "neck", *at(.55, 2.50), Y)
-        sb.aim(x, "head", *at(1.15, 2.30), Y)
-        sb.arm(x, "L", at(.30, .75), at(.85, .30), at(1.25, .20), Y)
-        sb.arm(x, "R", at(.05, .75), at(.55, .28), at(.95, .18), Y)
-        s3.spin(x, 20)
-        faces.mouth(x, 0)
-        for side in "LR":
-            faces.grip(x, "relax", side=side)
-        s3.mug(0, 0, 0, kind="goblet")                      # 打翻的酒杯還倒在他面前
-        mug = next(o for o in reversed(sc.collection.objects[:]) if o.type == "EMPTY" and o.name.startswith("mug"))
-        bpy.context.view_layer.update()
-        T = rot(math.radians(20), 4, "Z") @ rot(math.radians(96), 4, "Y") @ Matrix.Scale(.62, 4)
-        low = min((T @ mug.matrix_world.inverted() @ k.matrix_world @ v.co).z for k in mug.children for v in k.data.vertices)
-        mug.matrix_world = Matrix.Translation((X + 1.45, -2.2, TOP + .005 - low)) @ T
-        bpy.context.view_layer.update()
-        level(1, .30)
-        board.hide_render = False
-        head = e.spot(x)
-        print("HEAD", head, "WINDOW", MO)
-        views = {1: ((-2.6, -10.8, 5.5), (-3.1, 0, 5.75), 37, (-3, -1, 6)),
-                 2: ((-4.55, -8.2, 5.75), (-4.85, 0, 5.85), 42, head),
-                 3: ((-4.35, -4.3, 6.75), MO + Vector((-.25, 0, -.35)), 38, MO)}
-        for n in frames:
-            pos, look, lens, foc = views[n]
-            pos, look, foc = Vector(pos), Vector(look), Vector(foc)
-            cam.location, cam.rotation_mode = pos, "XYZ"
-            cam.rotation_euler = (look - pos).to_track_quat("-Z", "Y").to_euler()
-            cam.data.lens, cam.data.dof.focus_distance, cam.data.dof.aperture_fstop = lens, (foc - pos).length, 1.2
-            s3.follow(e.behind(pos, look))
-            sc.render.filepath = f"{out}/sad{n}.png"
-            bpy.ops.render.render(write_still=True)
-        return
     for f in frames:
         t = f / FPS
         path = f"{out}/{f:04d}.png"
@@ -499,8 +496,9 @@ def render(frames, out):
             if os.environ.get("PROBE"):                        # 只印硬幣在畫面上的高度（佔畫面高的比例）
                 print("PROBE", f, round((p.z - at.z) / (pos - at).length * lens / 36, 4), round((p.x - at.x) / (pos - at).length * lens / 36, 4), flush=True)
                 continue
-            level(sm(t, GLOW + .8, GLOW + 3.0) ** 1.5, 0)
-            board.hide_render = True
+            shown = .30 * sm(t, GASP, GASP + 1.0) if LANTERN else 0      # 拉開之後桌面要看得到
+            level(sm(t, GLOW + .8, GLOW + 3.0) ** 1.5, shown)
+            board.hide_render = shown <= 0
             s3.follow(e.behind(pos, at))
             focus = (p - pos).length + 2.2 * sm(t, GASP - .1, GASP + 1.0) * (1 - sm(t, AWAY, AWAY + .8))
             blurred(t, air)

@@ -32,6 +32,7 @@ def tri(keys, t, width=.22):
 
 
 def run(todo, S):
+    import bmesh
     import bpy
     from mathutils import Matrix, Vector as V
     m, x, sc, cam, faces, s3, sb, e, coin = S.m, S.x, S.sc, S.cam, S.faces, S.s3, S.sb, S.e, S.coin
@@ -40,11 +41,10 @@ def run(todo, S):
     faces.GRIP["tight"] = ((84, 104, 74), (86, 106, 74), (86, 106, 74), (82, 104, 74), (30, 74, 74))
     import craft
     pads = {}
-    for rig, sd in ((m, "R"), (x, "L")):
+    for rig, sd in ((m, "R"),):
         bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=1)
         o = bpy.context.object
         o.data.materials.append(rig.children[0].data.materials[0] if rig.children and rig.children[0].type == "MESH" and rig.children[0].data.materials else sb.M_("ink"))
-        o.data.shade_smooth()
         pads[rig.name] = (o, sd)
 
     def mix(rig, sd, keys, t):
@@ -68,16 +68,15 @@ def run(todo, S):
         o, sd = pads[rig.name]
         W, B = rig.matrix_world, rig.pose.bones
         o.hide_render = full < .25
-        ks = [W @ B[f"finger{f}_{j}.{sd}"].head for f in range(4) for j in (0, 1, 2)] + [W @ B[f"finger{f}_2.{sd}"].tail for f in range(4)]
+        ks = [W @ B[f"finger{f}_{j}.{sd}"].head for f in range(5) for j in (0, 1, 2)] + [W @ B[f"finger{f}_2.{sd}"].tail for f in range(5)]
         c = sum(ks, V()) / len(ks)
-        w = (W @ B[f"finger3_0.{sd}"].head - W @ B[f"finger0_0.{sd}"].head)
-        a = (W @ B[f"finger1_0.{sd}"].head - W @ B[f"hand.{sd}"].head)
-        L, H = w.length, a.length
-        w.normalize()
-        a = (a - w * a.dot(w)).normalized()
-        Q = Matrix((a, w, a.cross(w))).transposed().to_4x4()
-        r = max(abs((q - c).dot(a)) for q in ks), L * .55, max(abs((q - c).dot(a.cross(w))) for q in ks)
-        o.matrix_world = Matrix.Translation(c) @ Q @ Matrix.Diagonal((*(max(v * .98 * full, .001) for v in r), 1))
+        bm = bmesh.new()                                    # 照手指關節的外形包起來，剛好填滿指縫，不會凸出去
+        for q in ks:
+            bm.verts.new(c.lerp(q, .97))
+        bmesh.ops.convex_hull(bm, input=bm.verts)
+        bm.to_mesh(o.data)
+        bm.free()
+        o.matrix_world = Matrix.Identity(4)
 
     slow = lambda t: min(t, HALT) - (.5 * max(0, min(t, HALT) - (HALT - .9)) ** 2 / .9)
     total = slow(HALT)
@@ -144,7 +143,6 @@ def run(todo, S):
             dip = .05 * sm(t, land, land + .06) * (1 - sm(t, land + .06, land + .35))          # 硬幣落下，手輕輕一沉
             orient(x, "L", (-1, 0, .05 - dip), 1, k)
         mix(x, "L", ((OFFER - .5, "relax"), (OFFER + .2, "cup"), (SHUT - .75, "cup"), (SHUT, "tight")), t)
-        pad(x, sm(t, SHUT - .2, SHUT))
         bpy.context.view_layer.update()
         return dx
 
@@ -230,7 +228,8 @@ def run(todo, S):
         p, q = coin_at(t)
         face = rot(math.radians(-62), 4, "X")                 # 躺在手心，稍微朝鏡頭
         spin = rot(math.radians(-200 * (1 - q)), 4, "X") if q < 1 else Matrix.Identity(4)
-        S.place(p if t > go - .02 else V((0, 0, -30)), spin @ face @ S.face, .30 * sm(t, go, land + .3) * (1 - .8 * sm(t, SHUT - .6, SHUT - .05)))
+        gone = t > SHUT - .45                                 # 手指蓋上來，硬幣就直接不見（使用者決定，才不會穿出來）
+        S.place(p if go - .02 < t and not gone else V((0, 0, -30)), spin @ face @ S.face, .30 * sm(t, go, land + .3) * (1 - sm(t, SHUT - .75, SHUT - .42)))
         cam.location = pos
         cam.rotation_euler = (at - pos).to_track_quat("-Z", "Y").to_euler()
         cam.data.lens = lens
