@@ -198,6 +198,8 @@ def render(todo, film=False):
     if film:
         from types import SimpleNamespace
 
+        if callable(film):                                  # 開場（ep1_open.py）用同一個場景
+            return film(todo, SimpleNamespace(**{k: v for k, v in locals().items() if k != "film"}))
         import ep1_spill_film
         return ep1_spill_film.run(todo, SimpleNamespace(**{k: v for k, v in locals().items() if k != "film"}))
     V = Vector
