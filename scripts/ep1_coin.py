@@ -17,9 +17,9 @@ R, TURNS = .078, 5                       # 硬幣半徑；滾五圈整，停下�
 V0, V1, BRAKE = 1.45, .95, .12           # 滾動：起速、滾到指尖下的速度（等減速）、被手指按停要幾秒
 HIT = (TURNS * math.tau * R - V1 * BRAKE / 2) / ((V0 + V1) / 2)      # 碰到手指
 STOP = HIT + BRAKE
-AT = [.3]
-for d in DUR[:3]:
-    AT.append(AT[-1] + d + .5)
+AT = [1.5]                               # 前面「但看的是那杯酒」講完才接這句
+for d, gap in zip(DUR[:3], (.3, .4, .4)):
+    AT.append(AT[-1] + d + gap)
 FLICK = STOP + .16                       # 停住，馬上撥（「輕輕一轉」）
 PUSH = .10                               # 手指帶著硬幣加速的時間
 FALL = AT[3] + DUR[3]                    # 倒下，立刻全黑
@@ -37,9 +37,9 @@ AT.append(AT[6] + DUR[6] + .5)           # 全場的人都驚呆了。
 GASP = AT[6] + .85
 END = AT[7] + DUR[7] + .9
 LANTERN = bool(os.environ.get("LANTERN"))   # LANTERN=1：左邊的窗戶換成跟提燈的面一樣（算 build/coin3）
-AWAY = END - .45                          # 全場驚呆之後：鏡頭往左移到小菜（+1.9 到、停住看他沮喪）→ 從他肩上越過 → 停在窗戶
-SAD, OVER, LAST = AWAY + 1.9, AWAY + 4.3, AWAY + 6.5
-STOPPED = LAST + .45                      # 停穩＝接夜路第 0 格
+AWAY = END - .85                          # 全場驚呆之後：鏡頭往左移到小菜（+1.9 到、停住看他沮喪）→ 從他肩上越過 → 停在窗戶
+SAD, OVER, LAST = AWAY + 1.0, AWAY + 2.15, AWAY + 3.1      # 使用者：運鏡要快，窗戶就在他旁邊，直接推過去
+STOPPED = LAST + .12                      # 停穩＝接夜路第 0 格
 DIST, LENS = 2.4, 50
 AZ = -32                                 # 俯視時鏡頭繞到的角度
 N = lambda s: int(round(s * FPS))
@@ -141,34 +141,10 @@ def render(frames, out):
         s3.arena(.92)
     # 左邊那扇窗就是提燈的一個面：一片梯形玻璃加一圈框，大小照夜路第 0 格量的，放大 5 倍貼在牆上。
     # 鏡頭停在 5 倍距離時，畫面跟夜路第 0 格（鏡頭離燈 1 個單位）完全一樣，直接接過去。
-    K, away = 5.0, Vector((math.cos(math.radians(112)), math.sin(math.radians(112)), 0))
-    MO, right = e.wall(112, 12.70, 6.9), Vector((away.y, -away.x, 0))
-    pane = None
+    MO, away, pane = Vector((-4.45, 6.0, 6.5)), Vector((0, 1, 0)), None      # 窗戶在小菜正旁邊，鏡頭直直推過去就到
     if LANTERN:
-        stone, glass = craft.sheer(.55, "tracery"), sb.emis("coin_window", (1.0, .88, .52))      # coin_ 開頭：不接總開關，亮度自己管
-        pane = next(n for n in glass.node_tree.nodes if n.type == "EMISSION").inputs["Strength"]
-
-        def flat(pts, mat, lift):                               # pts：停下來那格的畫面位置（離中心幾度的正切值）
-            for back in (0, .015) if mat is stone else (0,):      # 半透明的疊兩層，才跟石框的圓線一樣深
-                sb.mesh("window", [MO - away * K + (away + right * u + Vector((0, 0, v))) * (K - lift + back) for u, v in pts], [(0, 1, 2, 3)], mat)
-        flat(((-.156, .334), (.156, .334), (.1155, -.318), (-.1155, -.318)), stone, 0)      # 細框，跟石框同一個色調，不要跳出來
-        flat(((-.137, .3156), (.137, .3156), (.0985, -.299), (-.0985, -.299)), glass, .04)
-        # 周圍的簡單裝飾：尖拱石框（雙線）、小圓花、窗台。都是平貼牆面的線，鏡頭停下來時剛好在畫面外
-        P = lambda u, v: MO - away * K + (away + right * u + Vector((0, 0, v))) * (K + .06)
-        line = lambda pts, w: s3.limb([P(u, v) for u, v in pts], [w] * len(pts), stone)
-
-        def gothic(w, z0, z1, h):
-            """尖拱：兩段弧在上面交會。"""
-            up = [(w * (1 - math.sin(math.pi / 2 * k / 14) ** 1.7), z1 + h * math.sin(math.pi / 2 * k / 14) ** .9) for k in range(15)]
-            return [(w, z0)] + up + [(-u, v) for u, v in up[::-1][1:]] + [(-w, z0)]
-        line(gothic(.232, -.43, .36, .36), .045)
-        line(gothic(.268, -.43, .37, .42), .02)
-        ring = lambda cx, cz, r: [(cx + r * math.cos(math.tau * k / 24), cz + r * math.sin(math.tau * k / 24)) for k in range(25)]
-        line(ring(0, .485, .072), .028)
-        for k in range(4):
-            line(ring(.031 * math.cos(math.tau * k / 4), .485 + .031 * math.sin(math.tau * k / 4), .031), .016)
-        flat(((-.31, -.43), (.31, -.43), (.31, -.455), (-.31, -.455)), stone, 0)
-        flat(((-.285, -.455), (.285, -.455), (.268, -.476), (-.268, -.476)), stone, 0)
+        import ep1_window
+        goal, pane = ep1_window.build(s3, sb, craft, MO, away)
     wink = [.4]
     sc, st, st2 = bpy.context.scene, e.Stage(), e.Stage()
     G = lambda o: o.matrix_world
@@ -383,8 +359,8 @@ def render(frames, out):
 
     def glum(t):
         """小菜：看著大家為達叔驚呼 → 肩膀垮下來，頭慢慢低下去，嘆一口氣。"""
-        k = glide(((0, 0), (SAD - .5, 0), (SAD + 1.0, 1), (99, 1)), t, .22)
-        sigh = math.sin(math.pi * min(max((t - SAD - .9) / 1.1, 0), 1))
+        k = glide(((0, 0), (SAD - .55, 0), (SAD + .35, 1), (99, 1)), t, .16)
+        sigh = math.sin(math.pi * min(max((t - SAD - .3) / .9, 0), 1))
         X, Y, Z = -5.9, -1.0, .84
         at = s3.put(x, X, Y, s3.FLOOR + 4.1 * Z, Z, -2 - 5 * k + 1.2 * sigh, True)
         sb.aim(x, "neck", *at(.22 + .33 * k, 2.85 - .35 * k + .05 * sigh), Y)
@@ -429,14 +405,11 @@ def render(frames, out):
         if LANTERN:
             glum(t)
         if LANTERN and t > AWAY - 1.2:
-            goal = MO - away * K
-            ways = ((0, pos, at, 36, at), (AWAY, pos, at, 36, at), (AWAY + 1.0, (-2.6, -10.6, 5.5), (-3.1, 0, 5.75), 38, (-3, -1, 6)),
-                    (SAD, (-4.50, -8.5, 5.80), (-4.80, 0, 5.90), 42, (-5.3, -.8, 5.7)), (OVER - .5, (-4.55, -7.7, 5.80), (-4.85, 0, 5.90), 42, (-5.3, -.8, 5.7)),
-                    (OVER + .7, (-4.30, -3.8, 7.1), MO + Vector((-.1, 0, -.2)), 40, MO), (OVER + 1.35, (-3.95, .4, 7.6), MO, 43, MO),
+            ways = ((0, pos, at, 36, at), (AWAY, pos, at, 36, at), (SAD - .05, (-4.55, -9.2, 5.75), (-4.72, 0, 5.85), 45, (-5.3, -.8, 5.7)), (OVER, (-4.52, -8.7, 5.80), (-4.70, 0, 5.90), 45, (-5.3, -.8, 5.7)),
                     (LAST, goal, MO, 46, MO), (99, goal, MO, 46, MO))
             ways = [(k, (*u, *v, l, *w)) for k, u, v, l, w in ways]
-            v = [glide([(k, q[i]) for k, q in ways], t, .30) for i in range(10)]
-            wink[0] = .4 + .6 * sm(t, OVER + .4, LAST)
+            v = [glide([(k, q[i]) for k, q in ways], t, .17) for i in range(10)]
+            wink[0] = .4 + .6 * sm(t, OVER + .15, LAST)
             return Vector(v[:3]), Vector(v[3:6]), Vector(v[7:]), v[6]
         return pos, at, p, LENS - 14 * wide
 

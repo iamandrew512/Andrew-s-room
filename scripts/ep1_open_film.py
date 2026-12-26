@@ -14,11 +14,9 @@ LAND = 1.0                               # 硬幣掉進手心
 LIT = (LAND - .12, LAND + .30)           # 酒館亮起來
 SHUT = LAND + .85                        # 拳頭握緊
 BARE = SHUT + .80                        # 手打開，空的
-PAN = BARE + 1.15                        # 鏡頭往朋友那邊移
-PEEK = PAN + .45                         # 朋友轉頭看一眼
-BACK = PEEK + .85                        # 又轉回去
-WIDE = BACK + .55                        # 拉開
-L = WIDE + 2.25                          # 接打翻酒杯那段的第 0 秒
+WIDE = BARE + 1.15                       # 拉開：其他人只顧聊天，他一個人自嗨
+Q = WIDE + .42                           # 放棄，再拿一枚
+L = 154 / FPS                            # 接打翻酒杯那段的第 0 秒
 LAST = round(L * FPS)
 G = 11.0
 
@@ -57,29 +55,23 @@ def run(todo, S):
         away = (0, 45, 0)[i]
         for j in range(12, -2, -1):
             t, k = L - .3 * i - .85 * j, j % 2
-            if rig is S.youth and PEEK - .15 < t < BACK + .55:
-                continue
             st.pose(rig, t, lambda: pose(rig, a, side, (-4, 3)[k], ((1.25, 1.2), (1.1, .7))[k], turn + away, (-9, 3 if j > 0 else -6)[k]))
-    for t, tw, look in ((PEEK - .10, 0, 0), (PEEK + .28, 34, 92), (BACK, 36, 95), (BACK + .42, 0, 0)):
-        rig, a, turn, side = who[2]
-        st.pose(rig, t, lambda: pose(rig, a, side, 0, (1.15, .9), turn + tw, 6 if look else 0, look))
-    st.keys[S.youth.name][1].sort(key=lambda k: k[0])
 
     # ---- 小菜；最後一秒的數字照打翻酒杯那段的開頭
-    FR, SH = f(*S.FRONT), f((-.75, 1.15), (-1.45, 1.40), (-2.0, 1.45))
+    FR, SH, UP = f(*S.FRONT), f((-.75, 1.15), (-1.45, 1.40), (-2.0, 1.45)), f((-.80, 1.25), (-1.45, 1.75), (-2.0, 2.0))      # UP：把空手舉高給大家看
     dip = [v - (.07 if i % 2 else 0) for i, v in enumerate(FR)]
-    left = [(-1, FR), (LAND - .01, FR), (LAND + .10, dip), (LAND + .34, FR), (SHUT + .1, FR), (BARE + .15, FR), (BARE + .65, SH), (WIDE + .75, SH), (WIDE + 1.45, FR), (99, FR)]
+    left = [(-1, FR), (LAND - .01, FR), (LAND + .10, dip), (LAND + .34, FR), (SHUT + .1, FR), (BARE + .15, FR), (BARE + .65, SH), (WIDE - .15, SH), (WIDE + .12, UP), (WIDE + .36, SH), (WIDE + .60, UP), (WIDE + .84, SH), (Q + .75, SH), (Q + 1.35, FR), (99, FR)]
     RE, PO = f(*S.REST), f((.55, 1.0), (.35, .30), (.10, .05))
-    right = [(-1, RE), (WIDE + .55, RE), (WIDE + .95, PO), (WIDE + 1.12, PO), (L - .60, f((.20, 1.15), (-.55, 1.80), (-.95, 1.85))), (L - .15, f((-.055, 1.212), (-.915, 1.95), (-1.315, 1.86))), (L + .42, f((-.15, 1.25), (-1.05, 1.95), (-1.45, 1.80))), (99, f((-.15, 1.25), (-1.05, 1.95), (-1.45, 1.80)))]
-    body = [(-1, (3, -.75, 3.32)), (SHUT, (4, -.75, 3.28)), (BARE + .1, (5, -.75, 3.30)), (BARE + .6, (2, -.75, 3.72)), (BACK + .2, (2, -.75, 3.70)), (WIDE + .35, (3, -.78, 3.45)),
-            (WIDE + .85, (8, -.70, 3.02)), (WIDE + 1.2, (7, -.72, 3.10)), (L - .2, (4.5, -.75, 3.32)), (99, (4.6, -.75, 3.32))]
+    right = [(-1, RE), (Q + .45, RE), (Q + .85, PO), (Q + 1.02, PO), (L - .60, f((.20, 1.15), (-.55, 1.80), (-.95, 1.85))), (L - .15, f((-.055, 1.212), (-.915, 1.95), (-1.315, 1.86))), (L + .42, f((-.15, 1.25), (-1.05, 1.95), (-1.45, 1.80))), (99, f((-.15, 1.25), (-1.05, 1.95), (-1.45, 1.80)))]
+    body = [(-1, (3, -.75, 3.32)), (SHUT, (4, -.75, 3.28)), (BARE + .1, (5, -.75, 3.30)), (BARE + .6, (2, -.75, 3.72)), (WIDE - .1, (2, -.75, 3.70)), (WIDE + .12, (-1, -.78, 3.78)), (WIDE + .36, (4, -.78, 3.60)), (WIDE + .60, (-1, -.78, 3.78)), (WIDE + .84, (4, -.78, 3.55)),
+            (Q + .80, (8, -.70, 3.02)), (Q + 1.1, (7, -.72, 3.10)), (L - .2, (4.5, -.75, 3.32)), (99, (4.6, -.75, 3.32))]
 
     def man(t):
         lean, hx, hz = path(body, t, .10)
         fist = glide(((-1, .12), (LAND, .12), (LAND + .08, .24), (LAND + .30, .20), (LAND + .42, .20), (SHUT, 1), (BARE - .42, 1), (BARE, 0), (99, 0)), t, .05)
         S.cai(pair(path(left, t, .07)), pair(path(right, t, .09)), lean=lean, head=(hx, hz), lgrip=("open", "fist", fist),
-              rgrip=("relax", "pinch", sm(t, WIDE + .85, WIDE + 1.1)), roll=S.UPR)
-        faces.mouth(x, .55 * sm(t, BARE + .35, BARE + .7) * (1 - sm(t, WIDE, WIDE + .5)))
+              rgrip=("relax", "pinch", sm(t, Q + .75, Q + 1.0)), roll=S.UPR)
+        faces.mouth(x, .55 * sm(t, BARE + .35, BARE + .7) * (1 - sm(t, Q + .35, Q + .7)))
         return fist
 
     def toss(t):
@@ -101,12 +93,10 @@ def run(todo, S):
     # ---- 鏡頭
     man(L); h = S.palm()
     man(BARE + 1); hs, hd = S.palm(), V(e.spot(x))
-    top = V((C.x + 1.35, 1.7 + dy, 5.75))
     shots = [(-1, h + V((.05, -1.25, .10)), h + V((0, 0, .02)), h, .4), (LAND - .42, h + V((.05, -1.25, .12)), h + V((0, 0, .03)), h, .4), (LAND + .18, h + V((.10, -2.75, .75)), h + V((.05, 0, .22)), h, .4),
              (SHUT, h + V((.12, -2.9, .60)), h + V((.06, 0, .20)), h, .4), (BARE + .05, h + V((.15, -3.2, .55)), h + V((.10, 0, .28)), h, .4),
-             (BARE + .70, hs + V((.70, -5.3, .35)), hs + V((.52, 0, .72)), hd, .45), (PAN, hs + V((.62, -5.4, .35)), hs + V((.42, 0, .72)), hd, .45),
-             (PEEK + .15, V((C.x + 1.62, -6.3, 5.65)), V((C.x + 1.52, 0, 5.70)), top, .6), (BACK + .30, V((C.x + 1.55, -6.4, 5.65)), V((C.x + 1.42, 0, 5.70)), top, .6),
-             (WIDE + .50, V((.10, -11.4, 5.5)), V((.10, 0, 5.80)), hd, 1.0), (WIDE + 1.10, V((.12, -11.3, 5.5)), V((.12, 0, 5.80)), hd, 1.0),
+             (BARE + .70, hs + V((.70, -5.3, .35)), hs + V((.52, 0, .72)), hd, .45),
+             (WIDE + .45, V((.12, -9.9, 5.5)), V((.12, 0, 5.75)), hd, 1.0), (Q + .95, V((.14, -9.8, 5.5)), V((.14, 0, 5.75)), hd, 1.0),
              (L - .30, h + V((.25, -4.32, .55)), h + V((.12, 0, .45)), h, .35), (L + .25, h + V((.25, -4.2, .55)), h + V((.12, 0, .45)), h, .35), (99, h + V((.25, -4.2, .55)), h + V((.12, 0, .45)), h, .35)]
     keys = [(t, (*a, *b, *c, d)) for t, a, b, c, d in shots]
 
@@ -131,15 +121,14 @@ def run(todo, S):
         else:
             p = pinched()
             S.place(p, S.face, .30 * sm(t, L - .75, L - .35))
-            show = t > WIDE + 1.05
+            show = t > Q + .95
             foc = foc.lerp(p, sm(t, L - .7, L - .2))
         for o in S.coin:
             if not show:
                 o.hide_render = True
         cam.matrix_world = Matrix.Translation(pos) @ (at - pos).to_track_quat("-Z", "Y").to_matrix().to_4x4()
         for r, a in ((S.cap, .5), (S.lady, .55), (S.youth, .5)):
-            quiet = 1 - sm(t, PEEK, PEEK + .15) * (1 - sm(t, BACK + .2, BACK + .4)) if r is S.youth else 1
-            faces.mouth(r, abs(math.sin((t - L) * 9 + len(r.name))) * a * quiet)
+            faces.mouth(r, abs(math.sin((t - L) * 9 + len(r.name))) * a)
         bpy.context.view_layer.update()
         return pos, at, foc, q[9]
 
@@ -165,7 +154,7 @@ def run(todo, S):
                 o.location, o.rotation_quaternion, o.scale = l, q, s_
                 for ch in ("location", "rotation_quaternion", "scale"):
                     o.keyframe_insert(ch, frame=fr)
-        cam.data.lens = 50 - 12 * sm(t, WIDE - .1, WIDE + .5) * (1 - sm(t, WIDE + 1.1, L - .3))
+        cam.data.lens = 50 - 13 * sm(t, WIDE - .3, WIDE + .45) * (1 - sm(t, Q + .95, L - .3))
         cam.data.dof.focus_distance = (foc - pos).length
         cam.data.dof.aperture_fstop = stop
         s3.follow(e.behind(pos, at))
@@ -219,4 +208,4 @@ if __name__ == "__main__":
     elif sys.argv[1] == "cut":
         cut()
     else:
-        print("last", LAST, "sec", round(L, 2), {k: round(v * FPS) for k, v in dict(LAND=LAND, SHUT=SHUT, BARE=BARE, PAN=PAN, PEEK=PEEK, BACK=BACK, WIDE=WIDE).items()}, "coin layer until", math.ceil(LIT[1] * FPS))
+        print("last", LAST, "sec", round(L, 2), {k: round(v * FPS) for k, v in dict(LAND=LAND, SHUT=SHUT, BARE=BARE, WIDE=WIDE, Q=Q).items()}, "coin layer until", math.ceil(LIT[1] * FPS))

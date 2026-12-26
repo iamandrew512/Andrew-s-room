@@ -14,10 +14,10 @@ HALT = 5.7                               # 停下腳步
 FISTED = 7.5                             # 拳頭伸到小菜面前
 LEAN = 9.9                               # 小菜靠到最近
 LAUGH = 11.0
-OPEN = 14.45                             # 「觀眾有了期待，」拳頭已翻成手心朝上，打開，硬幣躺在手裡
-OFFER = 15.4                             # 小菜伸出手心，達叔把手移到上方
-FLIP, TURN = 15.95, .46                  # 「自然就會靠過來。」手腕一翻，硬幣滑下去
-SHUT = 16.80                             # 話講完，小菜接住、手一握，下一格直接切黑（不是淡出，不停留）
+OPEN = 13.65                             # 「觀眾有了期待，」拳頭已翻成手心朝上，打開，硬幣躺在手裡
+OFFER = 14.6                             # 小菜伸出手心，達叔把手移到上方
+FLIP, TURN = 15.15, .46                  # 「自然就會靠過來。」手腕一翻，硬幣滑下去
+SHUT = 16.00                             # 話講完，小菜接住、手一握，下一格直接切黑（不是淡出，不停留）
 END = SHUT + 1.2
 SPEED, STRIDE = 1.45, 1.15               # 走路，跟舊版夜路一樣
 
@@ -100,13 +100,14 @@ def run(todo, S):
         th = glide(turn_keys, t, .20)
         step = sm(t, 5.3, 5.6) * (1 - sm(t, 6.5, 6.9))
         mw = walk + .40 * step * math.sin(math.tau * (t - 5.3) / .95)
-        ha = sm(t, LAUGH - .1, LAUGH + .5) * (1 - sm(t, LAUGH + 2.2, LAUGH + 2.9))
+        ha = sm(t, LAUGH - .1, LAUGH + .5) * (1 - sm(t, LAUGH + 1.5, LAUGH + 2.1))
         shake = ha * math.sin(math.tau * 3.1 * (t - LAUGH))
+        shrug = ha * abs(math.sin(math.pi * 3.1 * (t - LAUGH)))      # 哈、哈、哈：身體一抖一抖，嘴巴跟著開合
         nod, tilt, jaw = path(((0, (.05, 0, 0)), (5.0, (.05, 0, 0)), (6.6, (.12, 0, 0)), (FISTED, (.16, 3, 0)), (LAUGH - .3, (.24, 4, 0)), (LAUGH + .35, (-.16, -5, 1)),
-                               (LAUGH + 1.9, (-.10, -4, .9)), (LAUGH + 2.8, (.20, 3, .25)), (OFFER, (.45, 6, .1)), (99, (.45, 6, .1))), t, .16)
+                               (LAUGH + 1.3, (-.10, -5, 1)), (LAUGH + 2.05, (.20, 3, .25)), (OFFER, (.45, 6, .1)), (99, (.45, 6, .1))), t, .16)
         R = tri(((0, DOWN), (6.2, DOWN), (FISTED, S.FIST), (OPEN + .45, S.FIST), (OFFER + .35, GIVE), (99, GIVE)), t)
         L = tri(((0, LAMP0), (5.5, LAMP0), (7.0, S.SIDE), (99, S.SIDE)), t)
-        S.figure(m, mw, nod, R, L, turn=th, tilt=tilt + 1.2 * shake, shift=(dx, 0, bob + .03 * step * math.sin(math.tau * (t - 5.3) / .95) ** 2), jaw=jaw * (.8 + .2 * shake))
+        S.figure(m, mw, nod, R, L, turn=th, tilt=tilt + 2.6 * shake, shift=(dx, 0, bob + .06 * shrug + .03 * step * math.sin(math.tau * (t - 5.3) / .95) ** 2), jaw=jaw * (1 - .65 * ha * (1 - shrug)))
         k = sm(t, 6.5, FISTED)
         if k > 0:
             to = V((1, 0, .05 - .15 * sm(t, FLIP, FLIP + TURN)))

@@ -12,7 +12,7 @@ from ep1_coin import FPS, N, R, ROOT, V0, far, glide, lane, sm
 OUT = f"{ROOT}/build/spill_f" + ("/t" if os.environ.get("OUTT") else "")      # OUTT=1：試算另外放
 STEP = int(os.environ.get("STEP", 2))     # 2＝每秒 12 格的預覽；定案後 STEP=1 補齊中間的格
 HITS = 3.05                              # 拳頭碰到酒杯
-ENTER = HITS + 1.10                      # 硬幣跟酒杯同一下被撞出去；杯子倒好它就滾進畫面
+ENTER = HITS + 2.10                      # 硬幣跟酒杯同一下被撞出去；杯子倒好它就滾進畫面
 JOIN = ENTER + .55                       # 這一刻＝ep1_coin.py 的 0 秒，之後的滾動、手、鏡頭都照那邊算
 DARK = JOIN + c.FALL                     # 硬幣躺平，全黑
 END = JOIN + c.END                       # 後面（發光、拿起、不見、全場驚呆）用 ep1_coin.py 算好的 build/coin2
@@ -284,13 +284,52 @@ def run(todo, S):
         edge = P0.x - .95
         trail.hide_render = not (t > ENTER and p.x < edge - .02)
         if not trail.hide_render:
-            L = min(edge - p.x, .9)
-            trail.matrix_world = Matrix.Translation((edge - L, LANE, TOP + .012)) @ Matrix.Diagonal((L, 1 - .4 * sm(L, 0, .9), 1, 1))
+            L = min(edge - p.x, .42)
+            trail.matrix_world = Matrix.Translation((edge - L, LANE, TOP + .012)) @ Matrix.Diagonal((L, 1 - .4 * sm(L, 0, .42), 1, 1))
+        for o, when, spot_, out_, across in shades:
+            k = t - JOIN - when
+            come = 1 - (1 - min(max(k / .95, 0), 1)) ** 2.4
+            o.hide_render = k <= 0
+            o.matrix_world = Matrix.Translation(spot_ + out_ * (1.0 * (1 - come) + .012 * math.sin(k * 2.1)) + across * .014 * math.sin(k * 1.5 + when))
         for r, a, b in ((S.cap, .5, .30), (S.lady, .55, .4), (S.youth, .5, .25)):
             talk = abs(math.sin(t * 9 + len(r.name))) * a * (t < HITS + .1)
             faces.mouth(r, talk + b * sm(t, HITS + .12, HITS + .3))
         bpy.context.view_layer.update()
         return pos, at, look
+
+    # ---- 三個人頭的影子，一個一個探進桌面（「一個人停下來看。又一個。」）；硬幣倒下時跟桌面一起全黑
+    p_, _, pos_, at_2 = roller(JOIN + c.AT[3])
+    U = V(((at_2 - pos_).x, (at_2 - pos_).y, 0)).normalized()
+    side_ = V((U.y, -U.x, 0))
+    veil = sb.emis("shade", (.02, .014, .007), .15)
+
+    def head(e_, rx, ry, brim, bun):
+        """頭、脖子、肩膀連在一起的輪廓；從頭頂往下，每一段多寬。e_＝往外擴多少（疊幾層，邊緣才會柔）。"""
+        rows = []
+        for i in range(61):
+            a_ = i / 60 * 1.5
+            w = rx * math.sqrt(max(0, 1 - ((a_ - ry) / ry) ** 2)) if a_ < 2 * ry else 0
+            if a_ > 1.4 * ry:
+                w = max(w, .052 + .30 * sm(a_, 2.0 * ry, 2.0 * ry + .30))
+            if brim and abs(a_ - .60 * ry) < .05:           # 帽簷，兩端是圓的
+                w += .055 * math.sqrt(1 - (abs(a_ - .60 * ry) / .05) ** 2)
+            if bun and a_ < .12:
+                w = max(w, 0)
+            rows.append((a_, w))
+        lo_ = [(-e_, 0)] + [(a_, w + e_) for a_, w in rows]
+        if bun:                                             # 髮髻
+            lo_ = [(-.085 - e_ + k * .017, (.045 + e_) * math.sqrt(max(0, 1 - (1 - k / 5) ** 2))) for k in range(6)] + [(a_, max(w, .045 + e_ if a_ < .05 else 0)) for a_, w in lo_[1:]]
+        return lo_
+    shades = []
+    for when, (sx, sy), kind in ((c.AT[1] - .15, (.31, .33), (.125, .165, 1, 0)), (c.AT[2] - .1, (-.31, .36), (.115, .16, 0, 1)), (c.AT[3] - .1, (.02, .60), (.125, .17, 0, 0))):
+        spot_ = side_ * sx + U * sy
+        out_ = (spot_ + U * .25).normalized()
+        across = V((out_.y, -out_.x, 0))
+        for k in range(7):
+            rows = head(-.022 + .010 * k, *kind)
+            vs = [out_ * (a_ - kind[1]) + across * (w * s_) for a_, w in rows for s_ in (-1, 1)]
+            o = sb.mesh("shade", vs, [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(rows) - 1)], veil)
+            shades.append((o, when, V((p_.x, p_.y, TOP + .0046 + .0004 * k)) + spot_, out_, across))
 
     os.makedirs(f"{OUT}/c", exist_ok=True)
     sc.cycles.samples = 12

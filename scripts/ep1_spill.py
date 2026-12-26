@@ -23,7 +23,9 @@ def render(todo, film=False):
     cap, lady, youth = s3.cast(m, "cap", "lady", "youth")
     if not film:
         s3.gone(m)
-    s3.arena(.92)
+    s3.arena(.92, ((238, .8),), ((6.0, -7.0, 8.7), (-5.6, -6.8, 9.2)))
+    import ep1_window
+    ep1_window.build(s3, sb, craft, Vector((.85, 6.0, 6.5)), Vector((0, 1, 0)))[1].default_value = .4      # 整集同一扇窗，在小菜旁邊
     LEFT = -3.08
     if film:                                                # 桌子加長，讓硬幣一路滾到達叔面前
         LEFT = -7.6
@@ -39,12 +41,16 @@ def render(todo, film=False):
         if o.name.startswith("lace"):
             if max(xs) > RIGHT - .04:
                 bpy.data.objects.remove(o)
+            else:
+                o.matrix_world = Matrix.Translation((0, -1.0, 0)) @ o.matrix_world
             continue
         for v in o.data.vertices:
             w = o.matrix_world @ v.co
             if w.x > 1:
                 w.x = RIGHT
-                v.co = o.matrix_world.inverted() @ w
+            if w.y < -3:                                    # 桌子往鏡頭這邊加深，俯看硬幣時才不會露出桌邊
+                w.y -= 1.0
+            v.co = o.matrix_world.inverted() @ w
     sc, cam = bpy.context.scene, bpy.context.scene.camera
     B, W = x.pose.bones, lambda: x.matrix_world
     clean = {s: B[f"hand.{s}"].matrix_basis.copy() for s in "LR"}
@@ -64,7 +70,7 @@ def render(todo, film=False):
     for n in wood.node_tree.nodes:
         if n.type == "EMISSION" and not n.inputs["Strength"].links:
             n.inputs["Strength"].default_value *= .22
-    sb.mesh("board", [Vector((u, v, TOP + .004)) for u, v in ((LEFT, -3.55), (RIGHT - .02, -3.55), (RIGHT - .02, -.62), (LEFT, -.62))], [(0, 1, 2, 3)], wood)
+    sb.mesh("board", [Vector((u, v, TOP + .004)) for u, v in ((LEFT, -4.55), (RIGHT - .02, -4.55), (RIGHT - .02, -.62), (LEFT, -.62))], [(0, 1, 2, 3)], wood)
     wine = sb.emis("wine", (.035, .012, .004))
     shiny(wine, .06, (.75, .55, .32))
     coin = s3.coin_solid(Vector((0, 0, 0)))
