@@ -1,4 +1,4 @@
-"""小菜打翻酒杯：分鏡圖（八格）。ep1_spill.py one 格號…（輸出 build/spill）| sheet（拼成 renders/ep1_spill_boards.jpg）；PCT=解析度%。"""
+"""小菜打翻酒杯：分鏡圖。場景照「小菜在右」擺，算完整張左右翻面，變成小菜在左、往右甩（使用者決定，才接得上硬幣由左滾到右）；硬幣的模型先反一次，月亮翻完才是正的。ep1_spill.py one 格號…（輸出 build/spill）| sheet（拼成 renders/ep1_spill_boards.jpg）；PCT=解析度%。"""
 import math
 import os
 import sys
@@ -6,7 +6,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = f"{ROOT}/build/spill"
 NAMES = ["1 另一隻手拿出硬幣", "2 放進手心，握住", "3 沒人看，他氣了", "4 握著拳用力一甩",
-         "5 撞翻酒杯", "6 手撞開，硬幣掉出來", "7 大家看過來：看的是酒", "8 硬幣從杯子後面滾出來"]
+         "5 撞翻酒杯", "6 手撞開，硬幣掉出來", "7 大家看過來：看的是酒", "8 畫面不動，硬幣滾進來", "9 鏡頭跟著硬幣往右", "10 滾到達叔面前"]
 
 
 def render(todo):
@@ -50,7 +50,7 @@ def render(todo):
     def place(p, mat, glow):
         for o in coin:
             o.hide_render = "glow" in o.name and glow <= 0
-            o.matrix_world = Matrix.Translation(p) @ (Matrix.Scale(max(glow, .01), 4) if "glow" in o.name else mat)
+            o.matrix_world = Matrix.Translation(p) @ (Matrix.Scale(max(glow, .01), 4) if "glow" in o.name else mat @ Matrix.Diagonal((-1, 1, 1, 1)))
 
     def cup(p, tilt, turn=0):
         """高腳杯；tilt 是往左倒幾度，p 是杯腳著地的那一點。"""
@@ -256,32 +256,32 @@ def render(todo):
             _, lip = cup(C, 90, 24 if n == 7 else 16)
             puddle((lip.x - .25, lip.y - .22), .80, .55, drip=.9)
             s3.put(x, 9, 9, FLOOR + 4, K)
-            if n == 7:
+            if n < 9:
                 cai(((-.5, .9), (-.9, .6), (-1.3, .55)), REST, lean=-4, turn=20, lgrip=("relax", None, 0))
-                shoot(n, C + V((-.1, -3.6, .42)), C + V((-.12, 0, .78)), C + V((-.2, 0, .1)), stop=.5)
-            else:
-                q = C + V((.36, -.62, .083))
-                place(q, rot(math.radians(-24), 4, "Z") @ rot(math.radians(20), 4, "Y") @ face, 0)
-                import random
-                g = random.Random(5)
-                a, b = V((lip.x + .05, lip.y - .30, TOP + .012)), V((q.x, q.y, TOP + .012))
-                side = (b - a).cross(V((0, 0, 1))).normalized()
-                P = [a.lerp(b, i / 16) + side * .10 * math.sin(math.pi * i / 16) for i in range(17)]
-                w = [.034 * (1 - .7 * i / 16) * g.uniform(.75, 1.2) for i in range(17)]
-                sb.mesh("wine_trail", [v + side * k_ * s_ for v, k_ in zip(P, w) for s_ in (-1, 1)], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(16)], wine)
-                shoot(n, q + V((.30, -1.75, .30)), q + V((-.16, 0, .22)), q, stop=1.1)
+                if n == 8:                                  # 同一個畫面，硬幣從小菜那邊滾進來
+                    place(C + V((.34, -.62, .083)), rot(math.radians(14), 4, "Z") @ rot(math.radians(35), 4, "Y") @ face, 0)
+                shoot(n, C + V((-.1, -3.6, .42)), C + V((-.12, 0, .78)), C + V((-.1, -.35, .1)), stop=.6)
+            else:                                           # 輾過酒，鏡頭跟著走，酒杯留在後面
+                q = C + V((-1.25, -.66, .083))
+                place(q, rot(math.radians(10), 4, "Z") @ rot(math.radians(-50), 4, "Y") @ face, 0)
+                a, b = V((lip.x - .55, q.y + .04, TOP + .012)), V((q.x, q.y, TOP + .012))
+                P = [a.lerp(b, i / 16) for i in range(17)]
+                w = [.026 * (1 - .75 * i / 16) for i in range(17)]
+                sb.mesh("wine_trail", [v + V((0, k_ * s_, 0)) for v, k_ in zip(P, w) for s_ in (-1, 1)], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(16)], wine)
+                shoot(n, q + V((-.10, -2.3, .24)), q + V((.16, 0, .26)), q, stop=.6)
 
 
 def sheet():
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     import craft
     from ep1_cut import write
     W, H = 432, 768
-    b = Image.new("RGB", (4 * (W + 12) + 12, 2 * (H + 76)), (20, 15, 10))
+    b = Image.new("RGB", (5 * (W + 12) + 12, 2 * (H + 76)), (20, 15, 10))
     for i, name in enumerate(NAMES):
-        im = craft.finish(Image.open(f"{OUT}/{i + 1}.png"), 1., (540, 960)).resize((W, H))
-        r, c = divmod(i, 4)
+        im = ImageOps.mirror(Image.open(f"{OUT}/{i + 1}.png")) if i < 9 else Image.open(f"{ROOT}/build/coin2/0048.png")      # 第 10 格是做好的達叔那段
+        im = craft.finish(im, 1., (540, 960)).resize((W, H))
+        r, c = divmod(i, 5)
         at = 12 + c * (W + 12), r * (H + 76)
         b.paste(im, at)
         b.paste(write(Image.new("RGB", (W, 66), (20, 15, 10)), name, 30, 32), (at[0], at[1] + H + 4))
