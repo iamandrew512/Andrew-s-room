@@ -36,6 +36,8 @@ AT.append(BARE - .15)                    # 硬幣，竟然不見了！
 AT.append(AT[6] + DUR[6] + .5)           # 全場的人都驚呆了。
 GASP = AT[6] + .85
 END = AT[7] + DUR[7] + .9
+LANTERN = bool(os.environ.get("LANTERN"))   # LANTERN=1：左邊的窗戶換成跟提燈的面一樣（算 build/coin3）
+AWAY, LAST = END - .75, END + 1.35        # 鏡頭離開、貼到提燈
 DIST, LENS = 2.4, 50
 AZ = -32                                 # 俯視時鏡頭繞到的角度
 N = lambda s: int(round(s * FPS))
@@ -129,7 +131,40 @@ def render(frames, out):
     sb.POSE = 1
     m, x = sb.load()
     cap, lady, youth = s3.cast(m, "cap", "lady", "youth")
-    s3.arena(.92)
+    rot = Matrix.Rotation
+    s3.arena(.92, ((238, .8),) if LANTERN else ((112, 1.0), (238, .8)))
+    # 左邊那扇窗就是提燈的一個面：把達叔那盞燈從正面看到的樣子壓平、放大 5 倍貼在牆上。
+    # 鏡頭停在 5 倍距離時，畫面跟夜路第 0 格（鏡頭離燈 1 個單位）完全一樣，直接接過去。
+    K, away = 5.0, Vector((math.cos(math.radians(112)), math.sin(math.radians(112)), 0))
+    MO, right = e.wall(112, 12.70, 6.9), Vector((away.y, -away.x, 0))
+    pane = None
+    if LANTERN:
+        old = set(bpy.data.objects)
+        ink, glass = sb.emis("window_frame", (.150, .118, .070)), sb.emis("coin_window", (1.0, .88, .52))      # coin_ 開頭：不接總開關，亮度自己管
+        pane = next(n for n in glass.node_tree.nodes if n.type == "EMISSION").inputs["Strength"]
+        s3.lathe(0, 0, .25, [(.3, 0), (.23, .07)], ink, "wcap", 6)
+        flat = lambda pts, mat, y: sb.mesh("wflat", [Vector((u * (1 + y), y, v * (1 + y))) for u, v in pts], [tuple(range(len(pts)))], mat)      # 直接給畫面上的位置
+        arch = lambda w, h, z0: [(w, z0)] + [(w * math.cos(math.pi * k / 32), .27 + h * math.sin(math.pi * k / 32)) for k in range(33)] + [(-w, z0)]
+        flat(arch(.300, .355, -.375), ink, .60)                 # 圓拱窗框
+        edge = arch(.335, .392, -.41)
+        s3.limb([Vector((u * 1.5, .5, v * 1.5)) for u, v in edge + edge[:1]], [.011] * (len(edge) + 1), ink)      # 外圈細線，跟其他窗戶一樣
+        ring = lambda cx, cz, r: [(cx + r * math.cos(math.tau * k / 24), cz + r * math.sin(math.tau * k / 24)) for k in range(24)]
+        for k in range(6):                                      # 上面的小圓花窗
+            flat(ring(.052 * math.cos(math.tau * k / 6), .485 + .052 * math.sin(math.tau * k / 6), .021), glass, .40)
+        flat(ring(0, .485, .021), glass, .40)
+        s3.lathe(0, 0, -.25, [(.19, 0), (.24, .5)], glass, "wglass", 6)
+        s3.lathe(0, 0, -.32, [(.27, 0), (.27, .07)], ink, "wbase", 6)
+        for i in range(6):
+            a = math.tau * i / 6
+            s3.limb([(.21 * math.cos(a), .21 * math.sin(a), -.25), (.26 * math.cos(a), .26 * math.sin(a), .25)], [.025, .025], ink)
+        bpy.context.view_layer.update()
+        for o in set(bpy.data.objects) - old:
+            W = o.matrix_world.copy()
+            for v in o.data.vertices:
+                q = W @ v.co
+                d = 1 + q.y
+                v.co = W.inverted() @ (MO - away * K + (away - right * (q.x / d) + Vector((0, 0, q.z / d))) * (K * (1 + .03 * q.y)))      # 夜路會翻面，所以左右先反
+    wink = [.4]
     sc, st, st2 = bpy.context.scene, e.Stage(), e.Stage()
     G = lambda o: o.matrix_world
     rot = Matrix.Rotation
@@ -229,6 +264,8 @@ def render(frames, out):
     drift = [o for o in sc.objects if o.name.startswith("drift")]
 
     def level(v, table):
+        if pane:
+            pane.default_value = v * wink[0]
         for n, q in dim:
             q.default_value = table if n == "board_wood" else v
         for o in lamps + drift:
@@ -352,6 +389,13 @@ def render(frames, out):
         dist = DIST + 3.1 * back - 1.55 * near - .35 * sm(t, OPEN + .3, GASP + .3) + 7.4 * wide
         turn = math.radians(-7 * back + 4 * near + 3 * wide)
         pos = at + Vector((math.sin(turn) * dist, -math.cos(turn) * dist, .05 * back - .5 * wide))
+        if t > AWAY - .5:                                   # 從大家頭上飛過去，貼到窗外的提燈
+            u, v = glide(((AWAY, 0), (LAST, 1), (99, 1)), t, .30), glide(((AWAY - .1, 0), (LAST - .8, 1), (99, 1)), t, .30)
+            goal = MO - away * K
+            wink[0] = .4 + .6 * sm(t, AWAY + .4, LAST)
+            pos = pos.lerp(goal, u) + Vector((0, 0, 9.5 * u * u * (1 - u)))
+            at = at.lerp(MO, v)
+            return pos, at, p.lerp(MO, v), LENS - 14 * wide + 10 * u
         return pos, at, p, LENS - 14 * wide
 
     movers = [o for o in coin if "glow" not in o.name] + [m, cam]
@@ -413,7 +457,7 @@ def render(frames, out):
             level(sm(t, GLOW + .8, GLOW + 3.0) ** 1.5, 0)
             board.hide_render = True
             s3.follow(e.behind(pos, at))
-            focus = (p - pos).length + 2.2 * sm(t, GASP - .1, GASP + 1.0)
+            focus = (p - pos).length + 2.2 * sm(t, GASP - .1, GASP + 1.0) * (1 - sm(t, AWAY, AWAY + .8))
             blurred(t, air)
             cam.data.lens = lens
             cam.data.dof.focus_distance = focus

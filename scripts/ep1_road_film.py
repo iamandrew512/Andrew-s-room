@@ -1,0 +1,277 @@
+"""回家路上：動畫，一鏡到底。ep1_road_film.py info | one 格… | cut。每秒 24 格；STEP=2 是半格預覽；PCT=解析度%；OUTT=1 試算。
+0 秒＝鏡頭貼著達叔的提燈（酒館那扇窗的形狀就是這一格的提燈，見 ep1_coin.py 的 LANTERN）。場景左右相反擺，剪接時翻面。"""
+import math
+import os
+import subprocess
+import sys
+
+import ep1_road as r_
+from ep1_coin import FPS, N, ROOT, glide, sm
+
+OUT = f"{ROOT}/build/road_f" + ("/t" if os.environ.get("OUTT") else "")
+STEP = int(os.environ.get("STEP", 2))
+HALT = 5.7                               # 停下腳步
+FISTED = 7.5                             # 拳頭伸到小菜面前
+LEAN = 9.9                               # 小菜靠到最近
+LAUGH = 11.0
+OFFER = 14.7                             # 小菜伸出手心
+DROP = 15.7                              # 達叔的手打開，硬幣落下
+SHUT = 18.9                              # 小菜握起來＝全黑
+END = SHUT + 1.2
+SPEED, STRIDE = 1.45, 1.15               # 走路，跟舊版夜路一樣
+
+
+def path(keys, t, width=.22):
+    """keys：[(秒, 一串數字)]，每個數字各自平滑。"""
+    return [glide([(k, v[i]) for k, v in keys], t, width) for i in range(len(keys[0][1]))]
+
+
+def tri(keys, t, width=.22):
+    v = path([(k, sum(map(tuple, q), ())) for k, q in keys], t, width)
+    return tuple((v[i], v[i + 1]) for i in range(0, 6, 2))
+
+
+def run(todo, S):
+    import bpy
+    from mathutils import Matrix, Vector as V
+    m, x, sc, cam, faces, s3, sb, e, coin = S.m, S.x, S.sc, S.cam, S.faces, S.s3, S.sb, S.e, S.coin
+    rot = Matrix.Rotation
+    # 真的握緊：手指收到底，拇指壓在外面；拳頭中間補一塊實心，指縫才不會透光
+    faces.GRIP["tight"] = ((84, 104, 74), (86, 106, 74), (86, 106, 74), (82, 104, 74), (30, 74, 74))
+    import craft
+    pads = {}
+    for rig, sd in ((m, "R"), (x, "L")):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=1)
+        o = bpy.context.object
+        o.data.materials.append(rig.children[0].data.materials[0] if rig.children and rig.children[0].type == "MESH" and rig.children[0].data.materials else sb.M_("ink"))
+        o.data.shade_smooth()
+        pads[rig.name] = (o, sd)
+
+    def mix(rig, sd, keys, t):
+        """手勢在幾個名字之間慢慢換。"""
+        i = next((j for j, q in enumerate(keys) if q[0] >= t), None)
+        if i in (0, None):
+            return faces.grip(rig, keys[0 if i == 0 else -1][1], side=sd)
+        a, b = keys[i - 1], keys[i]
+        faces.grip(rig, a[1], side=sd, other=b[1], mix=sm(t, a[0], b[0]))
+
+    def orient(rig, sd, to, up, k):
+        """手擺正，k＝擺正到幾成（跟原本手臂帶著的角度混合）。"""
+        pb = rig.pose.bones[f"hand.{sd}"]
+        a = pb.matrix_basis.copy()
+        S.set_hand(rig, sd, to, up)
+        pb.matrix_basis = a.lerp(pb.matrix_basis.copy(), k)
+        bpy.context.view_layer.update()
+
+    def pad(rig, full):
+        """握拳時拳心那塊實心。"""
+        o, sd = pads[rig.name]
+        W, B = rig.matrix_world, rig.pose.bones
+        o.hide_render = full < .25
+        ks = [W @ B[f"finger{f}_{j}.{sd}"].head for f in range(4) for j in (0, 1, 2)] + [W @ B[f"finger{f}_2.{sd}"].tail for f in range(4)]
+        c = sum(ks, V()) / len(ks)
+        w = (W @ B[f"finger3_0.{sd}"].head - W @ B[f"finger0_0.{sd}"].head)
+        a = (W @ B[f"finger1_0.{sd}"].head - W @ B[f"hand.{sd}"].head)
+        L, H = w.length, a.length
+        w.normalize()
+        a = (a - w * a.dot(w)).normalized()
+        Q = Matrix((a, w, a.cross(w))).transposed().to_4x4()
+        r = max(abs((q - c).dot(a)) for q in ks), L * .55, max(abs((q - c).dot(a.cross(w))) for q in ks)
+        o.matrix_world = Matrix.Translation(c) @ Q @ Matrix.Diagonal((*(max(v * .98 * full, .001) for v in r), 1))
+
+    slow = lambda t: min(t, HALT) - (.5 * max(0, min(t, HALT) - (HALT - .9)) ** 2 / .9)
+    total = slow(HALT)
+    DOWN, HANG = S.DOWN, S.HANG
+    LAMP0 = ((1.0, .85), (1.65, .90), (1.90, .85))         # 走路時提燈的手
+    ASK_R, ASK_L = ((-.35, .85), (.30, 1.0), (.55, 1.15)), ((.50, .95), (1.05, 1.45), (1.35, 1.75))
+    GIVE = ((.45, 1.10), (1.20, 1.38), (1.75, 1.35))
+    TAKE = ((.45, .80), (.95, 1.00), (1.45, 1.05))
+    turn_keys = ((0, 0), (5.35, 0), (6.75, 180), (99, 180))
+
+    def act(t):
+        s = slow(t)
+        dx = SPEED * (total - s)
+        w0 = 1 - sm(t, HALT - .5, HALT + .3)
+        walk = .5 + (.5 - .5 * math.cos(math.pi * s / STRIDE) - .5) * w0
+        bob = .05 * math.sin(math.tau * s / STRIDE) * w0
+        # ---- 達叔：走 → 頭先回、身體跟著轉 → 伸拳頭 → 仰頭笑 → 手移到小菜手心上方，打開
+        th = glide(turn_keys, t, .20)
+        step = sm(t, 5.3, 5.6) * (1 - sm(t, 6.5, 6.9))
+        mw = walk + .40 * step * math.sin(math.tau * (t - 5.3) / .95)
+        ha = sm(t, LAUGH - .1, LAUGH + .5) * (1 - sm(t, LAUGH + 2.2, LAUGH + 2.9))
+        shake = ha * math.sin(math.tau * 3.1 * (t - LAUGH))
+        nod, tilt, jaw = path(((0, (.05, 0, 0)), (5.0, (.05, 0, 0)), (6.6, (.12, 0, 0)), (FISTED, (.16, 3, 0)), (LAUGH - .3, (.24, 4, 0)), (LAUGH + .35, (-.16, -5, 1)),
+                               (LAUGH + 1.9, (-.10, -4, .9)), (LAUGH + 2.8, (.20, 3, .25)), (OFFER, (.45, 6, .1)), (99, (.45, 6, .1))), t, .16)
+        R = tri(((0, DOWN), (6.2, DOWN), (FISTED, S.FIST), (OFFER - .3, S.FIST), (OFFER + .7, GIVE), (DROP + .55, GIVE), (DROP + 1.6, DOWN), (99, DOWN)), t)
+        L = tri(((0, LAMP0), (5.5, LAMP0), (7.0, S.SIDE), (99, S.SIDE)), t)
+        S.figure(m, mw, nod, R, L, turn=th, tilt=tilt + 1.2 * shake, shift=(dx, 0, bob + .03 * step * math.sin(math.tau * (t - 5.3) / .95) ** 2), jaw=jaw * (.8 + .2 * shake))
+        k = sm(t, 6.5, FISTED) * (1 - sm(t, DROP + .6, DROP + 1.4))
+        if k > 0:
+            orient(m, "R", (1, 0, .05 - .20 * sm(t, OFFER, OFFER + .7)), -1, k)
+        grips = ((6.0, "relax"), (7.0, "tight"), (DROP, "tight"), (DROP + .40, "open"), (DROP + 1.5, "relax"))
+        mix(m, "R", grips, t)
+        pad(m, sm(t, 6.7, 7.0) * (1 - sm(t, DROP, DROP + .12)))
+        # 頭比身體先轉過來
+        lead = min(max(glide(((0, 0), (5.0, 0), (6.1, 180), (99, 180)), t, .2) - th, 0), 60)
+        if lead > .5:
+            pb = m.pose.bones["head"]
+            G = m.matrix_world @ pb.matrix
+            c = G.translation.copy()
+            pb.matrix = m.matrix_world.inverted() @ Matrix.Translation(c) @ rot(math.radians(lead), 4, "Z") @ Matrix.Translation(-c) @ G
+        # 提燈：走路輕輕晃，轉身後多晃幾下才停
+        h = m.matrix_world @ m.pose.bones["hand.L"].tail
+        sw = 3.5 * math.sin(math.tau * s / STRIDE + .6) * w0 + 11 * sm(t, 6.0, 6.8) * math.exp(-max(t - 6.6, 0) * .9) * math.sin((t - 6.0) * 4.6)
+        P = Matrix.Translation(h) @ rot(math.radians(sw * sm(t, 0, .8)), 4, "Y") @ Matrix.Translation(-h)
+        for o, _ in S.lamp:
+            o.matrix_world = P @ o.matrix_world
+        # ---- 小菜：快步跟上、攤手問 → 停下 → 盯著拳頭，越靠越近 → 回正、伸出手心 → 握起來
+        nx, tx, sx, sy, neck, jx = path(((0, (.30, 0, 0, 0, 0, 0)), (2.2, (.25, 0, 0, 0, 0, 0)), (3.0, (-.02, 5, 0, 0, 0, .35)), (4.7, (-.02, 5, 0, 0, 0, .35)), (5.6, (.02, 0, 0, 0, 0, 0)),
+                                         (7.0, (.02, -3, 0, 0, 0, 0)), (8.3, (.12, 2, 0, 0, .15, 0)), (LEAN, (.22, 15, -.10, .4, 1, 0)), (LAUGH + .3, (.22, 15, -.10, .4, 1, .3)),
+                                         (LAUGH + 1.5, (.05, 10, -.06, .4, .7, .2)), (OFFER - .7, (.10, 7, -.05, .4, .3, 0)), (OFFER + .3, (.55, 8, -.10, .4, 0, 0)), (99, (.60, 8, -.10, .4, 0, 0))), t)
+        xR = tri(((0, DOWN), (2.3, DOWN), (3.1, ASK_R), (4.6, ASK_R), (5.6, DOWN), (99, DOWN)), t)
+        xL = tri(((0, HANG), (2.3, HANG), (3.1, ASK_L), (4.6, ASK_L), (5.6, HANG), (OFFER - .7, HANG), (OFFER + .35, TAKE), (99, TAKE)), t)
+        S.figure(x, walk, nx, xR, xL, tilt=tx, shift=(dx + sx, sy, bob), jaw=jx)
+        if neck > .01:
+            pb = x.pose.bones["neck"]
+            a = pb.matrix_basis.copy()
+            hd = x.pose.bones["head"].matrix_basis.copy()
+            S.figure(x, walk, nx, xR, xL, tilt=tx, shift=(dx + sx, sy, bob), jaw=jx, neck=(.30, 3.0))
+            pb.matrix_basis = a.lerp(pb.matrix_basis.copy(), neck)
+            x.pose.bones["head"].matrix_basis = hd.lerp(x.pose.bones["head"].matrix_basis.copy(), neck)
+            bpy.context.view_layer.update()
+        k = sm(t, OFFER - .5, OFFER + .3)
+        if k > 0:
+            dip = .05 * sm(t, land, land + .06) * (1 - sm(t, land + .06, land + .35))          # 硬幣落下，手輕輕一沉
+            orient(x, "L", (-1, 0, .05 - dip), 1, k)
+        mix(x, "L", ((OFFER - .5, "relax"), (OFFER + .2, "cup"), (SHUT - .75, "cup"), (SHUT, "tight")), t)
+        pad(x, sm(t, SHUT - .2, SHUT))
+        bpy.context.view_layer.update()
+        return dx
+
+    faces.GRIP["cup"] = tuple(tuple(a + (b - a) * .55 for a, b in zip(p, q)) for p, q in zip(faces.GRIP["open"], faces.GRIP["relax"]))
+    # ---- 硬幣：從達叔手裡掉下來，自由落體，在手心彈一小下
+    land = 99
+    act(DROP + .1)
+    a0 = S.palm(m, "R") + V((-.05, 0, -.22))
+    act(OFFER + 1.0)
+    rest = S.palm(x, "L") + V((-.10, 0, .10))
+    G = 38.0                                                # 人約 7 個單位高，換算的重力
+    fall = math.sqrt(2 * max(a0.z - rest.z, .05) / G)
+    go = DROP + .14
+    land = go + fall
+    print("COIN", [round(v, 2) for v in (*a0, *rest)], "fall", round(fall, 2), "land", round(land, 2), flush=True)
+
+    def coin_at(t):
+        if t < go:
+            return a0, 0
+        if t < land:
+            q = (t - go) / fall
+            return a0.lerp(rest, q) * 1 + V((0, 0, a0.z - (a0.z - rest.z) * q * q - (a0.z + (rest.z - a0.z) * q))), q
+        k = t - land
+        hop = max(0, 1.9 * k - .5 * G * k * k)
+        return rest + V((0, 0, hop)), 1
+
+    # ---- 鏡頭：都相對於走路的位置，停下來以後就是原本的場景座標
+    act(HALT + 20 - 20)
+    LA = lambda: sum((o.matrix_world @ V(q) for o, _ in S.lamp if o.name.split(".")[0] == "lamp" for q in o.bound_box), V()) / 8
+    dx = act(3.4)
+    ask = e.spot(x) - V((dx, 0, 0))
+    act(FISTED + .6)
+    f = S.palm(m, "R")
+    act(LEAN + .2)
+    f2, hx = S.palm(m, "R"), e.spot(x)
+    print("GAP fist-head", round(hx.x - f2.x, 2), "z", round(hx.z - f2.z, 2), flush=True)
+    mid = f2.lerp(hx, .45)
+    act(LAUGH + 1)
+    f3 = S.palm(m, "R")
+    O = S.orbit
+    KEYS = [(0.0, V((-2.7, -3.2, 4.4)), V((-2.4, 0, 4.5)), 46, V((-2.5, 0, 4.4))),
+            (.55, V((-3.2, -4.2, 4.3)), V((-2.0, 0, 5.0)), 44, V((-2.5, 0, 4.4))),
+            (2.0, O(-30, 13.5, 3.0), V((.6, 0, 6.2)), 38, V((.7, 0, 5))),
+            (3.5, ask + V((-3.4, -8.0, -.5)), ask + V((-1.35, 0, .05)), 43, ask),
+            (4.7, ask + V((-3.0, -8.2, -.5)), ask + V((-1.45, 0, .05)), 43, ask),
+            (7.1, O(-4, 11.4, 3.6), V((.72, 0, 5.55)), 42, f),
+            (9.0, f + V((.12, -4.0, -.25)), f + V((.12, 0, .28)), 46, f),
+            (LEAN + .1, mid + V((0, -4.9, -.3)), mid + V((0, 0, .15)), 46, f2),
+            (LAUGH - .45, mid + V((0, -4.9, -.3)), mid + V((0, 0, .15)), 46, f2),
+            (LAUGH + .75, f3 + V((-.62, -9.8, -.6)), f3 + V((-.62, 0, .60)), 45, f3),
+            (OFFER - .7, f3 + V((-.55, -9.3, -.5)), f3 + V((-.55, 0, .50)), 45, f3),
+            (DROP, rest + V((-.05, -5.2, .7)), rest + V((-.05, 0, .55)), 46, rest),
+            (DROP + .5, rest + V((-.05, -4.7, .9)), rest + V((-.05, 0, .38)), 46, rest),
+            (SHUT - 1.0, rest + V((0, -1.22, .86)), rest + V((0, 0, .02)), 50, rest),
+            (SHUT + .1, rest + V((0, -1.02, .72)), rest + V((0, 0, .02)), 50, rest), (99, rest + V((0, -1.02, .72)), rest + V((0, 0, .02)), 50, rest)]
+    KEYS = [(t, (*p, *a, l, *q)) for t, p, a, l, q in KEYS]
+
+    for n in todo:
+        t = n / FPS
+        file = f"{OUT}/{n:04d}.png"
+        if os.path.exists(file) and not os.environ.get("OUTT"):
+            continue
+        dx = act(t)
+        v = path(KEYS, t, .34)
+        D = V((dx, 0, 0))
+        pos, at, lens, foc = V(v[0:3]) + D, V(v[3:6]) + D, v[6], V(v[7:10]) + D
+        near = 1 - sm(t, 0, 1.25)                           # 一開始貼著提燈（跟窗外那盞一樣大），再退出來
+        if near > 0:
+            q = LA()
+            pos, at, foc, lens = pos.lerp(q + V((0, -1.0, 0)), near), at.lerp(q, near), foc.lerp(q, near), lens + (46 - lens) * near
+        p, q = coin_at(t)
+        face = rot(math.radians(-62), 4, "X")                 # 躺在手心，稍微朝鏡頭
+        spin = rot(math.radians(-200 * (1 - q)), 4, "X") if q < 1 else Matrix.Identity(4)
+        S.place(p if t > go - .02 else V((0, 0, -30)), spin @ face @ S.face, .30 * sm(t, go, land + .3) * (1 - .8 * sm(t, SHUT - .6, SHUT - .05)))
+        cam.location = pos
+        cam.rotation_euler = (at - pos).to_track_quat("-Z", "Y").to_euler()
+        cam.data.lens = lens
+        cam.data.dof.focus_distance = (foc - pos).length
+        cam.data.dof.aperture_fstop = .5 + .4 * sm(t, DROP, SHUT) + 5 * near ** 2
+        sc.render.filepath = file
+        bpy.ops.render.render(write_still=True)
+
+
+def grade(job):
+    from PIL import Image, ImageOps
+
+    import craft
+    for i, n in list(enumerate(range(0, N(END), STEP)))[job[0]::job[1]]:
+        if n / FPS >= SHUT:
+            im = Image.new("RGB", (720, 1280))              # 握起來那一下就全黑
+        else:
+            im = craft.finish(ImageOps.mirror(Image.open(f"{OUT}/{n:04d}.png").convert("L").resize((720, 1280), Image.LANCZOS)), n / FPS, (720, 1280))
+        im.save(f"{OUT}/o/{i:04d}.png")
+
+
+def cut():
+    """無聲、不上字幕；前面接酒館最後那段（build/coin3，從 LEAD 格開始）。"""
+    from multiprocessing import Pool
+
+    from PIL import Image
+
+    import craft
+    os.makedirs(f"{OUT}/o", exist_ok=True)
+    with Pool(4) as pool:
+        pool.map(grade, [(k, 4) for k in range(4)])
+    lead = sorted(int(q[:4]) for q in os.listdir(f"{ROOT}/build/coin3") if q.endswith(".png"))
+    os.makedirs(f"{OUT}/all", exist_ok=True)
+    for q in os.listdir(f"{OUT}/all"):
+        os.remove(f"{OUT}/all/{q}")
+    k = 0
+    for n in lead:
+        craft.finish(Image.open(f"{ROOT}/build/coin3/{n:04d}.png").convert("L").resize((720, 1280), Image.LANCZOS), n / FPS, (720, 1280)).save(f"{OUT}/all/{k:04d}.png")
+        k += 1
+    for i in range(len(range(0, N(END), STEP))):
+        os.link(f"{OUT}/o/{i:04d}.png", f"{OUT}/all/{k:04d}.png")
+        k += 1
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS // STEP), "-i", f"{OUT}/all/%04d.png", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p",
+                    "-movflags", "+faststart", f"{ROOT}/renders/ep1_road.mp4"], check=True)
+    print("lead", len(lead), "total", k, round(k * STEP / FPS, 1))
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "one":
+        todo = [int(v) for v in sys.argv[2:]]
+        os.makedirs(OUT, exist_ok=True)
+        r_.render(todo, run)
+    elif sys.argv[1] == "cut":
+        cut()
+    else:
+        print("frames", *range(0, math.ceil(SHUT * FPS), STEP))

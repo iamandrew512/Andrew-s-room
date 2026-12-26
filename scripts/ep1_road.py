@@ -1,4 +1,4 @@
-"""回家路上：分鏡圖（八格）。ep1_road.py one 格號… | sheet（拼成 renders/ep1_road_boards.jpg）；PCT=解析度%。
+"""回家路上：分鏡圖（八格）和動畫（ep1_road_film.py 用同一個場景）。ep1_road.py one 格號… | sheet（拼成 renders/ep1_road_boards.jpg）；PCT=解析度%。
 場景照舊版擺（往左走、達叔在前），算完左右翻面：小菜在左、達叔在右、往右走，跟酒館那段同一個方向。硬幣模型先反一次。"""
 import math
 import os
@@ -10,7 +10,7 @@ NAMES = ["1 回家的路上", "2 小菜問達叔", "3 達叔停下，伸出拳�
          "5 小菜忍不住靠過去", "6 達叔笑了，還是不打開", "7 打開手，硬幣給小菜", "8 月亮下繼續走"]
 
 
-def render(todo):
+def render(todo, film=None):
     sys.argv = ["x", "12", "0", "1", "27"]
     import bpy
     from mathutils import Matrix, Vector as V
@@ -114,6 +114,9 @@ def render(todo):
     FIST = ((.45, 1.00), (1.25, 1.03), (1.70, 1.06))
     SIDE = ((-.45, .90), (-.85, .45), (-1.0, .10))         # 停下來以後，提燈垂在身體另一側，不擋拳頭
     os.makedirs(OUT, exist_ok=True)
+    if film:
+        from types import SimpleNamespace
+        return film(todo, SimpleNamespace(**locals()))
     for n in todo:
         place(V((0, 0, -30)), face, 0)
         fingers(x, "L", "relax"), fingers(x, "R", "relax"), fingers(m, "R", "relax")
