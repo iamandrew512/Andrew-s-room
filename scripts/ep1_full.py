@@ -1,5 +1,5 @@
 """全片預覽：開場 → 打翻酒杯、轉硬幣到全黑 → 拿起、驚呆、沮喪、窗戶 → 提燈、夜路 → 切黑。有字幕和旁白、還沒有音效，每秒 12 格 → renders/ep1_full.mp4。
-旁白和字幕的時間在 ep1_voice.py。"""
+旁白和字幕的時間在 ep1_voice.py（第二版，舊的）；第三版以剪接台存的位置為準，見 ep1_editor_clips.py。"""
 import os
 import shutil
 import subprocess
@@ -22,10 +22,10 @@ FILM += [("spill", n) for n in range(0, int((s.JOIN * FPS + G0)), STEP)]
 CO = len(FILM) * STEP / FPS - G0 / FPS
 FILM += [("coin", n) for n in range(G0, G1 + 1, STEP)]
 RO = len(FILM) * STEP / FPS
-FILM += [("road", n) for n in range(0, int(r.SHUT * FPS), STEP)]
+FILM += [("road", n) for n in range(0, int((r.SHUT + r.MORE) * FPS), STEP)]
 FILM += [("black", 0)] * 6
 J = SP + s.JOIN
-LAND = RO + 17.01                         # 硬幣落到小菜手心（ep1_road_film 算出來印的 land）
+LAND = RO + 17.01 + r.MORE                        # 硬幣落到小菜手心（ep1_road_film 算出來印的 land）
 VOICE = ep1_voice.plan(SP, J, CO, RO, LAND)
 SUBS = [(a, z + .12, t) for a, z, t in ep1_voice.times(VOICE)]
 
@@ -63,7 +63,7 @@ def frame(i):
             if u:
                 im = Image.blend(im, ImageOps.mirror(raw(f"{B}/road_f/0000.png")), u)
         else:
-            im = ImageOps.mirror(raw(f"{B}/road_f/{n:04d}.png"))
+            im = ImageOps.mirror(raw(f"{B}/road_f/{r.still(n)}.png"))
         im = craft.finish(im, t, (720, 1280))
     for a, z, text in SUBS:
         if a <= now < z and kind != "black":

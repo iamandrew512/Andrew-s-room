@@ -8,7 +8,7 @@ import sys
 import ep1_road as r_
 from ep1_coin import FPS, N, ROOT, glide, sm
 
-OUT = f"{ROOT}/build/road_f" + ("/t" if os.environ.get("OUTT") else "")
+OUT = f"{ROOT}/build/road_f" + ("/t" if os.environ.get("OUTT") else "/w" if os.environ.get("WARP") else "")
 STEP = int(os.environ.get("STEP", 2))
 HALT = 5.7                               # 停下腳步
 FISTED = 7.5                             # 拳頭伸到小菜面前
@@ -19,7 +19,24 @@ OFFER = 15.5                             # 小菜伸出手心，達叔把手移�
 FLIP, TURN = 16.45, .95                  # 「自然就會靠過來。」手慢慢放低、慢慢翻，硬幣滑下去
 SHUT = 17.75                             # 話講完，小菜接住、手一握，下一格直接切黑（不是淡出，不停留）
 END = SHUT + 1.2
+W0, W1, MORE = 6.25, 9.5, 1.0            # 使用者：伸拳頭放慢、伸到了停一下。影片的 6.25–9.5 秒演原本 6.25–8.5 秒的動作，之後整段晚 1 秒
 SPEED, STRIDE = 1.45, 1.15               # 走路，跟舊版夜路一樣
+
+
+def acted(u):
+    """影片第 u 秒 → 動作的第幾秒（慢下來、恢復都是漸進的）。"""
+    def ramp(q):                                            # smoothstep 的積分，0.5 秒
+        q = min(max(q / .5, 0), 1)
+        return .5 * (q ** 3 - q ** 4 / 2)
+    lost = lambda q: ramp(q - W0) + min(max(q - W0 - .5, 0), W1 - W0 - 1) + (.25 - (ramp(.5 - (q - W1 + .5)) if q < W1 else 0) if q > W1 - .5 else 0)
+    return u - MORE * lost(u) / (W1 - W0 - .5)
+
+
+def still(u):
+    """影片第 u 格（24 格制）用哪張圖；放慢的那段在 road_f/w。"""
+    if W0 * FPS < u < W1 * FPS:
+        return f"w/{u:04d}"
+    return f"{u - (N(MORE) if u >= W1 * FPS else 0):04d}"
 
 
 def path(keys, t, width=.22):
@@ -226,7 +243,7 @@ def run(todo, S):
                 q.material_index = int(y > min(ys) + .02)
 
     for n in todo:
-        t = n / FPS
+        t = acted(n / FPS) if os.environ.get("WARP") else n / FPS
         file = f"{OUT}/{n:04d}.png"
         if os.path.exists(file) and not os.environ.get("OUTT"):
             continue

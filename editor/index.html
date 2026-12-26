@@ -47,7 +47,7 @@ p{margin:0 0 8px;color:var(--dim);font-size:15px}[hidden]{display:none!important
  <div id="none">
   <p>點一個方塊選起來，再按住左右拖。左右滑時間軸可以找位置。</p>
   <div class="row"><input type="text" id="memo" maxlength="200" placeholder="這一秒畫面要改什麼" aria-label="留言給 Claude" autocomplete="off"><button id="addn">留言</button></div>
-  <div class="row"><label for="tempo" style="font-size:14px">整條旁白速度</label><select id="tempo" style="width:100%"><option value="1.1">慢一點</option><option value="1.2">目前速度</option><option value="1.3">快一點</option></select></div>
+  <div class="row"><label for="tempo" style="font-size:14px">整條旁白速度</label><select id="tempo" style="width:100%"><option value="0.9">慢一點</option><option value="1">原本念的速度</option><option value="1.1">快一點</option></select></div>
   <div id="notes"></div>
  </div>
  <div id="one" hidden>
@@ -67,7 +67,7 @@ const $=i=>document.getElementById(i),tl=$('tl'),track=$('track'),cv=$('cv'),g=c
 const AC=window.AudioContext||window.webkitAudioContext,ac=new AC();
 try{navigator.audioSession.type='playback'}catch(e){}
 let M,C=[],by={},base={},total=57,pps=70,t=0,sel=null,playing=false,t0=0,c0=0,live=[],rip=false,undo=[],buf={},notes=[],drag=null,shown=-1;
-let store=null,ready=false,tempo=1.2;const wait={},busy={},sheets=[],bm=new Map(),els={};
+let store=null,ready=false,tempo=1;const wait={},busy={},sheets=[],bm=new Map(),els={};
 const F=['t','vol','on','gap','len'],pick=o=>Object.fromEntries(F.filter(k=>o[k]!==undefined).map(k=>[k,o[k]]));
 const r2=x=>Math.round(x*100)/100,say=(m,bad)=>{$('save').textContent=m;$('save').classList.toggle('bad',!!bad)};
 
@@ -174,7 +174,7 @@ for(const[i,k]of[['vol',100],['gap',100],['len',1]]){let hot=false;
   $(i).oninput=()=>{if(!ok()){panel();return}if(!hot){mark([sel]);hot=true}by[sel][i]=r2($(i).value/k);place(by[sel]);panel();again()};
   $(i).onchange=()=>{if(hot){hot=false;put([sel])}}}
 $('tempo').onchange=async()=>{const v=+$('tempo').value;if(!ok()){$('tempo').value=tempo;return}await setTempo(v);save('settings/mix',{tempo:v})};
-async function setTempo(v){if(![1.1,1.2,1.3].includes(v))return;const k='voice'+Math.round(v*100);if(!buf[k]){say('載入這個速度的旁白');buf[k]=await sound(k);say('')}tempo=v;$('tempo').value=v;draw();panel();again();shown=-1;paint(t)}
+async function setTempo(v){if(![.9,1,1.1].includes(v))return;const k='voice'+Math.round(v*100);if(!buf[k]){say('載入這個速度的旁白');buf[k]=await sound(k);say('')}tempo=v;$('tempo').value=v;draw();panel();again();shown=-1;paint(t)}
 $('addn').onclick=()=>{const s=$('memo').value.trim();if(!s||!ok())return;save('notes/n'+Date.now(),{t:r2(t),text:s,by:'user'});$('memo').value=''};
 function listNotes(){$('notes').replaceChildren(...notes.map(n=>{const d=document.createElement('div'),b=document.createElement('button'),s=document.createElement('span'),x=document.createElement('button');
   b.textContent=(+n.t).toFixed(1)+' 秒';b.onclick=()=>{pause();t=+n.t;show()};s.textContent=(n.by==='claude'?'Claude：':'')+n.text;x.textContent='刪除';x.onclick=()=>save('notes/'+n.id,null);d.append(b,s,x);return d}))}

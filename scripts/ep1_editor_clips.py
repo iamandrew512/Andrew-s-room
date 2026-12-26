@@ -1,32 +1,33 @@
-"""共用編輯網頁的方塊初始位置 → editor/clips.json。時間是畫面算出來的；旁白的 seg 是錄音檔裡的秒數，句子中間的停頓照原本錄的。"""
+"""共用編輯網頁的方塊初始位置 → editor/clips.json。V：第三版旁白（renders/voice/旁白_第三版.wav），
+seg 是錄音檔裡的秒數（停頓用 silencedetect 量、每個字用語音辨識核對過）；位置沿用使用者在剪接台拉的。"""
 import json
 
-import ep1_full as f
 import ep1_coin as c
-import ep1_voice
+import ep1_full as f
 import ep1_spill_film as s
 
-TEMPO = 1.2
-AT = {2: 6.10, 3: 8.65, 4: 10.15, 5: 12.30, 6: 14.10, 15: 39.65, 16: 41.95, 17: 44.80, 18: 47.40, 19: 49.05, 20: 52.10, 21: 54.40}
-
-
-def lines():
-    n, out = 0, []
-    for i, (a, t, seg, _) in enumerate(f.VOICE):
-        n += 1
-        out.append(dict(id=f"v{n:02d}", kind="voice", name=t.replace("\n", ""), sub=t, t=round(AT.get(i, a), 2), vol=1, on=True, gap=1, seg=[[b, z] for b, z, _ in seg]))
-    return out
-
-
-SFX = [("flip", "翻硬幣", .51, .5, .75, "硬幣在空中，到落進手心"), ("cup", "酒杯翻倒", 9.90, .8, .95, "杯子碰到桌面"),
-       ("roll", "硬幣滾動", round(f.SP + s.ENTER, 2), .45, round(f.J + c.STOP - f.SP - s.ENTER, 2), "硬幣開始滾，到手指壓住"),
-       ("spin", "硬幣旋轉", round(f.J + c.FLICK, 2), .4, 7.6, "撥下去，到倒下全黑"), ("ding", "叮", round(f.LAND, 2), .6, .95, "硬幣落進小菜手心")]
+TEMPO = 1.0                              # 第三版念的速度剛好，不加速
+V = [("v01", 1.75, "小菜把硬幣變不見了，", (0, 1.73)), ("v02", 3.85, "但卻沒有人看見。", (2.28, 3.32)),
+     ("v03", 5.95, "他又變了一次，動作更大，", (4.18, 5.24), (5.58, 6.30)), ("v04", 8.40, "結果撞翻了酒杯。", (6.88, 8.43)),
+     ("v05", 10.07, "這次，大家都看過來了，", (9.50, 9.96), (10.17, 11.15)), ("v06", 12.44, "但看的是那杯酒。", (11.79, 13.10)),
+     ("v07", 14.10, "達叔壓住那枚硬幣，\n在桌上輕輕一轉。", (14.13, 15.51), (15.76, 17.34)), ("v08", 17.93, "一個人停下來看。", (18.50, 19.66)),
+     ("v09", 19.45, "又一個。", (20.55, 20.95)), ("v10", 20.37, "等硬幣倒下，", (22.02, 22.97)), ("v11", 22.33, "整桌都安靜了。", (23.48, 24.50)),
+     ("v12", 26.08, "他拿起硬幣，握在手裡。", (25.62, 26.55), (27.03, 27.60)), ("v13", 29.47, "他慢慢打開手。", (28.44, 29.36)),
+     ("v14", 32.02, "硬幣，竟然不見了！", (30.24, 30.60), (31.09, 31.91)), ("v15", 34.21, "全場的人都驚呆了。", (32.80, 34.33)),
+     ("v155", 36.55, "只有小菜，低下了頭。", (35.31, 36.03), (36.54, 37.16)), ("v16", 39.30, "回家的路上，小菜問達叔：", (37.99, 39.05), (39.29, 40.34)),
+     ("v17", 41.98, "同一招，為什麼你變，\n大家就看？", (41.03, 41.69), (42.01, 42.80), (43.12, 43.66)),
+     ("v18", 45.09, "達叔沒回答，只伸出拳頭。", (44.62, 45.44), (45.86, 46.64)), ("v19", 48.20, "小菜好奇，靠了過去。", (47.52, 48.98)),
+     ("v20", 50.60, "達叔笑了：\n你看，你也靠過來了。", (49.77, 50.36), (51.15, 51.42), (51.93, 52.80)),
+     ("v21", 54.00, "觀眾有了期待，", (53.78, 54.96)), ("v22", 55.60, "自然就會靠過來。", (55.51, 56.85))]
+SFX = [("flip", "翻硬幣", .61, .5, .75), ("cup", "酒杯翻倒", 9.90, .8, .95), ("roll", "硬幣滾動", round(f.SP + s.ENTER, 2), .45, round(f.J + c.STOP - f.SP - s.ENTER, 2)),
+       ("spin", "硬幣旋轉", round(f.J + c.FLICK, 2), .4, 7.65), ("ding", "叮", 57.06, .35, .95)]
 
 if __name__ == "__main__":
-    V = lines()
-    end = lambda v: v["t"] + (v["seg"][-1][1] - v["seg"][0][0]) / TEMPO
+    end = lambda v: v[1] + (v[-1][1] - v[3][0]) / TEMPO
     for a, b in zip(V, V[1:] + [None]):
-        print(a["id"], a["t"], round(end(a), 2), "空", b and round(b["t"] - end(a), 2), a["name"])
-        assert not b or b["t"] > end(a) + .05
-    S = [dict(id=i, kind="sfx", name=n, t=t, vol=v, on=True, len=l, tip=tip) for i, n, t, v, l, tip in SFX]
-    json.dump(dict(fps=f.FPS // f.STEP, frames=len(f.FILM), cols=4, rows=6, fw=360, fh=640, tempo=TEMPO, clips=V + S), open(f"{f.ROOT}/editor/clips.json", "w"), ensure_ascii=False, indent=1)
+        print(a[0], a[1], round(end(a), 2), "空", b and round(b[1] - end(a), 2), a[2].replace("\n", ""))
+        assert not b or b[1] > end(a) + .05
+    C = [dict(id=v[0], kind="voice", name=v[2].replace("\n", ""), sub=v[2], t=v[1], vol=1, on=True, gap=1, seg=v[3:]) for v in V]
+    C += [dict(id=i, kind="sfx", name=n, t=t, vol=v, on=True, len=l) for i, n, t, v, l in SFX]
+    print("land", f.LAND, "total", len(f.FILM) / 12)
+    json.dump(dict(fps=f.FPS // f.STEP, frames=len(f.FILM), cols=4, rows=6, fw=360, fh=640, tempo=TEMPO, clips=C), open(f"{f.ROOT}/editor/clips.json", "w"), ensure_ascii=False, indent=1)
