@@ -329,10 +329,10 @@ def render(frames, out):
         for i, rig in enumerate((cap, lady, youth)):
             faces.mouth(rig, .85 * sm(t, GASP + .05 * i, GASP + .3 + .05 * i))
         # 鏡頭：先不動（硬幣大小不變）→ 跟著硬幣往上、慢慢退到看得到半張臉和觀眾 → 推近手 → 一口氣拉開看全場
-        lag = glide(((GLOW, 0), (RISE + .2, 0), (UP + .2, 1), (99, 1)), t, .35)
+        lag = glide(((GLOW, 0), (RISE + .75, 0), (UP + .2, 1), (99, 1)), t, .35)      # 手先動、鏡頭才跟，不然硬幣會先往下沉
         near = glide(((GLOW, 0), (SHUT - .2, 0), (OPEN + .5, 1), (99, 1)), t, .35)
         wide = glide(((GLOW, 0), (GASP + .1, 0), (GASP + 1.5, 1), (99, 1)), t, .32)
-        back = glide(((GLOW, 0), (RISE + .5, 0), (UP - .3, 1), (99, 1)), t, .45)
+        back = glide(((GLOW, 0), (RISE + .75, 0), (UP - .3, 1), (99, 1)), t, .45)
         high = p1.z - p0.z
         at = p0 + Vector(((p1.x - p0.x) * lag + .06 * back, (p1.y - p0.y) * lag, high * .72 * lag))      # 鏡頭升得比硬幣慢，才看得出在往上拿
         at = at.lerp(hold + Vector((.12, 0, .12)), near).lerp(Vector((-.45, 0, 5.95)), wide)
@@ -385,19 +385,18 @@ def render(frames, out):
             level(0 if fell else 1, 0 if fell else .22 + .78 * sm(el, 12, 70))
             board.hide_render = fell
             s3.follow(e.behind(pos, at) if el < 60 else pos.lerp(Vector((.2, -9, 5)), .9))
-            if t < FALL:
-                blurred(t)
+            blurred(t)
             cam.data.lens = LENS
             cam.data.dof.focus_distance = (p - pos).length
             cam.data.dof.aperture_fstop = .5
-            if t >= FALL:
-                shoot(pos, at, path)
-            else:
-                sc.render.filepath = path
-                bpy.ops.render.render(write_still=True)
+            sc.render.filepath = path
+            bpy.ops.render.render(write_still=True)
             continue
         else:                                               # ---- 手上
             pos, at, p, lens = air(t)
+            if os.environ.get("PROBE"):                        # 只印硬幣在畫面上的高度（佔畫面高的比例）
+                print("PROBE", f, round((p.z - at.z) / (pos - at).length * lens / 36, 4), round((p.x - at.x) / (pos - at).length * lens / 36, 4), flush=True)
+                continue
             level(sm(t, GLOW + .8, GLOW + 3.0) ** 1.5, 0)
             board.hide_render = True
             s3.follow(e.behind(pos, at))
