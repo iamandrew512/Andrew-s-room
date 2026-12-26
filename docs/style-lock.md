@@ -73,4 +73,4 @@ mugs, unfinished video-game look, phones or modern objects, text in image
 
 ## 字幕
 - 思源宋體粗體、米白色，避開上下的介面區。
-- 片尾小字：觀念取自 Darwin Ortiz《Strong Magic》。
+- 影片裡不放片尾小字；出處「觀念取自 Darwin Ortiz《Strong Magic》」寫在貼文文字裡（使用者決定）。
