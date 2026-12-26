@@ -24,15 +24,17 @@ FLICK = STOP + .16                       # 停住，馬上撥（「輕輕一轉�
 PUSH = .10                               # 手指帶著硬幣加速的時間
 FALL = AT[3] + DUR[3]                    # 倒下，立刻全黑
 GLOW = FALL + 1.5                        # 安靜 1.5 秒才發光
-TOUCH = GLOW + 1.1                       # 手指捏住
-UP = TOUCH + 2.1                         # 舉到定位
-AT.append(TOUCH + 1.4)                   # 他拿起硬幣，握在手裡。
-CLOSE = AT[4] + 1.15
-AT.append(AT[4] + DUR[4] + .5)           # 他慢慢打開手。
-OPEN = AT[5] + .35
-AT.append(AT[5] + DUR[5] + .75)          # 硬幣，竟然不見了！
+RISE = GLOW + .7                         # 發光時硬幣已經在達叔手上；從腰慢慢往上拿
+UP = GLOW + 4.0                          # 舉到脖子
+AT.append(GLOW + 2.5)                    # 他拿起硬幣，握在手裡。
+CLOSE = UP + .35
+SHUT = CLOSE + .7
+AT.append(SHUT + .75)                    # 他慢慢打開手。
+OPEN = SHUT + 1.35
+BARE = OPEN + 2.1                        # 手完全張開
+AT.append(BARE - .15)                    # 硬幣，竟然不見了！
 AT.append(AT[6] + DUR[6] + .5)           # 全場的人都驚呆了。
-GASP = AT[6] + .75
+GASP = AT[6] + .85
 END = AT[7] + DUR[7] + .9
 DIST, LENS = 2.4, 50
 AZ = -32                                 # 俯視時鏡頭繞到的角度
@@ -118,16 +120,24 @@ def render(frames, out):
         P = lambda lean, nod, turn, rig=rig, a=a: (lambda: s3.folk(rig, *a, lean=lean, hand=(1.2, .55), turn=turn, nod=nod))
         s = (AT[1] - .2, AT[2] - .3, AT[2] + .3)[i]
         st.pose(rig, 0, P(-5, -.2, -20)); st.hold(rig, s); st.pose(rig, s + .7, P(11, .45, 20)); st.hold(rig, FALL)
-    crowd = ((cap, (-2.75, -.7, True, .80), 10), (lady, (-2.45, 1.5, True, .78), 30), (youth, (2.3, 1.4, False, .79), 16))
+    crowd = ((cap, (-3.05, -.7, True, .80), 10), (lady, (-2.2, 1.2, True, .78), 30), (youth, (2.3, 1.4, False, .79), 16))
     stun = ((-10, (.35, 3.4), (-.25, 3.4)), (-6, (.5, 2.75), (.4, 2.6)), (-10, (.8, 3.3), (-.1, 3.3)))
-    far = (-.22, .05, .0)
+    far, LOOK = (-.2, -.15, .05), (34, -6)
+    def bow(rig, deg):
+        """低頭幾度（往面向的方向）；0 是平視。"""
+        pb, W = rig.pose.bones["head"], rig.matrix_world
+        h = W @ pb.head
+        side = 1 if rig is not youth else -1
+        pb.matrix = W.inverted() @ Matrix.Translation(h) @ Matrix.Rotation(math.radians(side * deg), 4, "Y") @ Matrix.Translation(-h) @ W @ pb.matrix
+        bpy.context.view_layer.update()
+
     for i, (rig, a, turn) in enumerate(crowd):              # 低頭看 → 跟著硬幣抬頭 → 往前湊 → 愣住往後仰
-        P = lambda lean, nod, hand=(1.2, .55), other=(.9, .45), x=0, rig=rig, a=a, turn=turn: (lambda: s3.folk(rig, a[0] + x, *a[1:], lean=lean, hand=hand, other=other, turn=turn, nod=nod))
+        P = lambda lean, nod, hand=(1.2, .55), other=(.9, .45), x=0, rig=rig, a=a, turn=turn: (lambda: (s3.folk(rig, a[0] + x, *a[1:], lean=lean, hand=hand, other=other, turn=turn), bow(rig, nod)))
         d = .16 * i
-        st2.pose(rig, 0, P(14, 1.3)); st2.hold(rig, TOUCH + .35 + d); st2.pose(rig, UP + .1 + d, P(6, -.7))
-        st2.pose(rig, OPEN + .3 + d, P(3, .3, x=(-.30, -.25, 0)[i])); st2.hold(rig, GASP + d * .6)
-        st2.pose(rig, GASP + .5 + d * .6, P(stun[i][0] - 3, -.3, *stun[i][1:], x=far[i])); st2.pose(rig, GASP + 1.1 + d, P(stun[i][0], -.2, *stun[i][1:], x=far[i]))
-        st2.pose(rig, END + .5, P(stun[i][0] + 1.5, -.2, *stun[i][1:], x=far[i]))
+        st2.pose(rig, 0, P(13, LOOK[0], x=(0, -.62, 0)[i])); st2.hold(rig, RISE + .15 + d); st2.pose(rig, UP + .15 + d, P(4, LOOK[1]))
+        st2.hold(rig, SHUT); st2.pose(rig, OPEN + .4 + d, P(3, 6, x=(-.30, -.25, 0)[i])); st2.hold(rig, GASP + d * .6)
+        st2.pose(rig, GASP + .5 + d * .6, P(stun[i][0] - 3, -10, *stun[i][1:], x=far[i])); st2.pose(rig, GASP + 1.1 + d, P(stun[i][0], -5, *stun[i][1:], x=far[i]))
+        st2.pose(rig, END + .5, P(stun[i][0] + 1.5, -4, *stun[i][1:], x=far[i]))
 
     flat_hand = m.pose.bones["hand.L"].matrix_basis.copy()
 
@@ -141,6 +151,8 @@ def render(frames, out):
         s3.spin(m, 24)
         faces.grip(m, "point")
 
+    LOW = -.62
+
     def lift(offer, lean, up):
         m.pose.bones["hand.L"].matrix_basis = flat_hand.copy()
         s3.uncle_da(m, .15, .25, offer=offer, lean=lean, turn=24)
@@ -148,12 +160,17 @@ def render(frames, out):
             e.raise_wrist(m)
         faces.grip(m, "pinch")
     st.pose(m, 0, press); st.hold(m, FALL)
-    st2.pose(m, 0, lambda: lift(.45, 13, True)); st2.hold(m, TOUCH + .15); st2.pose(m, UP, lambda: lift(1.0, 4, True)); st2.hold(m, CLOSE - .1)
+    st2.pose(m, 0, lambda: lift(LOW, 12, True)); st2.hold(m, RISE); st2.pose(m, UP, lambda: lift(1.05, 3, True)); st2.hold(m, CLOSE - .1)
     m.pose.bones["hand.L"].matrix_basis = flat_hand.copy()
     show = e.palm_up(m, lambda: s3.uncle_da(m, .15, .25, offer=.95, lean=5, turn=24))
     st2.pose(m, OPEN - .1, show); st2.hold(m, GASP); st2.pose(m, GASP + 1.2, lambda: (show(), m.pose.bones["head"])); st2.hold(m, END + .5)
     st2.apply(0)
-    p0 = e.tip(m).copy()                                    # 捏住硬幣的位置
+    def tip():                                              # 捏住的位置；硬幣放在所有手指前面，不被擋到
+        q = e.tip(m)
+        q.y = min((G(m) @ m.pose.bones[f"finger{a}_{b}.L"].tail).y for a in range(5) for b in range(3)) - .035
+        q.z = max(q.z, max((G(m) @ m.pose.bones[f"finger{a}_2.L"].tail).z for a in range(5)) - .045)      # 手指不從上緣冒出來
+        return q
+    p0 = tip()                                    # 捏住硬幣的位置
     s3.xiao_cai(x, 3.3, -1.9, turn=-14, scale=.78)
 
     c = Vector((0, -2.1, TOP + .004))
@@ -250,7 +267,7 @@ def render(frames, out):
 
     def desk(t):
         """桌上那段在 t 秒的樣子：硬幣、手、鏡頭。"""
-        now, t = t, min(t, FALL)                            # 倒下後硬幣不動，鏡頭繼續慢慢繞
+        t = min(t, FALL)                                    # 倒下後硬幣和鏡頭都完全定住，月亮不能動
         st.apply(t)
         k, (prec, lie) = roll(t), rattle(t)
         X = -(1 - k) * full
@@ -274,7 +291,7 @@ def render(frames, out):
         far = lambda t: -(1 - roll(max(t, 0))) * full if t > 0 else -full + V0 * t
         cx = sum(far(t + q / 10) * math.exp(-.5 * (q / 2.5) ** 2) for q in range(-6, 7)) / sum(math.exp(-.5 * (q / 2.5) ** 2) for q in range(-6, 7))
         top = FALL - .7
-        az = glide(((-1, 66), (0, 54), (HIT, 10), (FLICK + .6, -4), (top, AZ * .72), (GLOW - .2, AZ), (99, AZ)), now)
+        az = glide(((-1, 66), (0, 54), (HIT, 10), (FLICK + .6, -4), (top, AZ), (99, AZ)), t)
         el = glide(((-1, 7), (0, 6), (HIT, 3.5), (FLICK + .2, 6), (top, 89.95), (99, 89.95)), t)
         dist = glide(((-1, 1.5), (0, 1.55), (HIT, 2.15), (FLICK + .5, 2.0), (top, DIST), (99, DIST)), t)
         side = glide(((0, .10), (HIT - .4, .16), (FLICK + .2, .17), (FLICK + 1.2, 0), (99, 0)), t)
@@ -285,9 +302,9 @@ def render(frames, out):
         pos = at + Vector((math.sin(a) * math.cos(e_), -math.cos(a) * math.cos(e_), math.sin(e_))) * dist
         return pos, at, p, el
 
-    st2.apply(UP); faces.grip(m, "pinch"); p1 = e.tip(m).copy()
+    st2.apply(UP); faces.grip(m, "pinch"); p1 = tip()
     st2.apply(OPEN); hold = e.palm_of(m)[0].copy()
-    TOUCHED = TOUCH + .15
+    print("HEIGHT coin", round(p0.z, 2), round(p1.z, 2), "neck", round((G(m) @ B["head"].head).z, 2), "pelvis", round((G(m) @ B["pelvis"].head).z, 2), "table", TOP)
 
     def palm():
         return (G(m) @ B["hand.L"].head).lerp(G(m) @ B["hand.L"].tail, .95) + Vector((0, -.06, .05))
@@ -295,31 +312,31 @@ def render(frames, out):
     def air(t):
         """拿起之後在 t 秒的樣子：手、硬幣、觀眾的嘴、鏡頭。"""
         st2.apply(t)
-        plan = ((TOUCH - .45, "relax"), (TOUCH, "pinch"), (CLOSE, "pinch"), (CLOSE + .55, "fist"), (OPEN, "fist"), (OPEN + 1.15, "open"))
-        n = next((i for i, q in enumerate(plan) if q[0] >= t), len(plan))
-        if n in (0, len(plan)):
-            faces.grip(m, plan[0 if n == 0 else -1][1])
-        else:
-            faces.grip(m, plan[n - 1][1], other=plan[n][1], mix=sm(t, plan[n - 1][0], plan[n][0]))
-        shift(Vector((.62, .05, -.62)) * (1 - sm(t, GLOW + .15, TOUCH)))
-        p = p0 if t < TOUCH else e.tip(m)
+        if t < OPEN:
+            faces.grip(m, "pinch", other="fist", mix=sm(t, CLOSE, SHUT))
+        else:                                               # 一根一根慢慢張開
+            g, o = faces.GRIP["fist"], faces.GRIP["open"]
+            faces.GRIP["now"] = tuple(tuple(x + (y - x) * sm(t, OPEN + .16 * q, OPEN + 1.45 + .16 * q) for x, y in zip(g[a], o[a])) for a, q in zip(range(5), (3, 2, 1, 0, 4)))
+            faces.grip(m, "now")
+        p = tip() if t > RISE else p0
         if t > CLOSE:
-            p = p.lerp(palm(), sm(t, CLOSE, CLOSE + .45))
-        halo_ = .7 * sm(t, GLOW, GLOW + .9) * (1 - .45 * sm(t, TOUCH + .6, UP)) * (1 - .35 * sm(t, CLOSE, CLOSE + .5)) * (1 - sm(t, OPEN - .1, OPEN + .8))
+            p = p.lerp(palm(), sm(t, CLOSE, CLOSE + .55))
+        halo_ = .7 * sm(t, GLOW, GLOW + .9) * (1 - .45 * sm(t, RISE + .8, UP)) * (1 - .35 * sm(t, CLOSE, SHUT)) * (1 - sm(t, OPEN, OPEN + 1.1))
         place(p, rot(math.pi, 4, "X"), halo_)
         for o in coin:
             if "glow" not in o.name:
-                o.hide_render = t > CLOSE + .42                # 握緊之後就看不到了
+                o.hide_render = t > CLOSE + .55                # 握緊之後就看不到了
         for i, rig in enumerate((cap, lady, youth)):
             faces.mouth(rig, .85 * sm(t, GASP + .05 * i, GASP + .3 + .05 * i))
         # 鏡頭：先不動（硬幣大小不變）→ 跟著硬幣往上、慢慢退到看得到半張臉和觀眾 → 推近手 → 一口氣拉開看全場
-        lag = glide(((GLOW, 0), (TOUCH + .4, 0), (UP + .2, 1), (99, 1)), t, .35)
-        hand_at = p0.lerp(p1, lag * .8)
-        near = glide(((GLOW, 0), (UP + .1, 0), (OPEN + .3, 1), (99, 1)), t, .35)
+        lag = glide(((GLOW, 0), (RISE + .2, 0), (UP + .2, 1), (99, 1)), t, .35)
+        near = glide(((GLOW, 0), (SHUT - .2, 0), (OPEN + .5, 1), (99, 1)), t, .35)
         wide = glide(((GLOW, 0), (GASP + .1, 0), (GASP + 1.5, 1), (99, 1)), t, .32)
-        back = glide(((GLOW, 0), (TOUCH + .7, 0), (UP - .1, 1), (99, 1)), t, .35)
-        at = hand_at.lerp(p0.lerp(p1, .8) + Vector((.16, 0, .02)), back).lerp(hold + Vector((.12, 0, .12)), near).lerp(Vector((-.32, 0, 5.95)), wide)
-        dist = DIST + 2.5 * back - .95 * near - .35 * sm(t, OPEN + .3, GASP + .3) + 7.4 * wide
+        back = glide(((GLOW, 0), (RISE + .5, 0), (UP - .3, 1), (99, 1)), t, .45)
+        high = p1.z - p0.z
+        at = p0 + Vector(((p1.x - p0.x) * lag + .06 * back, (p1.y - p0.y) * lag, high * .72 * lag))      # 鏡頭升得比硬幣慢，才看得出在往上拿
+        at = at.lerp(hold + Vector((.12, 0, .12)), near).lerp(Vector((-.45, 0, 5.95)), wide)
+        dist = DIST + 3.1 * back - 1.55 * near - .35 * sm(t, OPEN + .3, GASP + .3) + 7.4 * wide
         turn = math.radians(-7 * back + 4 * near + 3 * wide)
         pos = at + Vector((math.sin(turn) * dist, -math.cos(turn) * dist, .05 * back - .5 * wide))
         return pos, at, p, LENS - 14 * wide
@@ -381,14 +398,14 @@ def render(frames, out):
             continue
         else:                                               # ---- 手上
             pos, at, p, lens = air(t)
-            level(sm(t, TOUCH - .1, TOUCH + 2.0) ** 1.5, 0)
+            level(sm(t, GLOW + .8, GLOW + 3.0) ** 1.5, 0)
             board.hide_render = True
             s3.follow(e.behind(pos, at))
             focus = (p - pos).length + 2.2 * sm(t, GASP - .1, GASP + 1.0)
             blurred(t, air)
             cam.data.lens = lens
             cam.data.dof.focus_distance = focus
-            cam.data.dof.aperture_fstop = .4 + 1.6 * sm(t, GASP, GASP + 1.0)
+            cam.data.dof.aperture_fstop = .4 + .5 * sm(t, RISE + .5, UP) - .4 * sm(t, SHUT, OPEN) + 1.5 * sm(t, GASP, GASP + 1.0)
             sc.render.filepath = path
             bpy.ops.render.render(write_still=True)
 
@@ -438,6 +455,9 @@ def sound(path):
         w.writeframes((np.clip(out, -1, 1) * 32767).astype("<i2").tobytes())
 
 
+START = N(float(os.environ.get("FROM", 0)))              # FROM=秒：只剪這之後的片段，存成 ep1_lift.mp4
+
+
 def dim(t):
     """倒下前桌面有多亮：每敲一下閃暗一下、整體越來越暗，躺平那一下全滅（使用者選的 A）。"""
     beat = [q for q in clinks() if q <= t]
@@ -455,7 +475,7 @@ def grade(job):
     from ep1_cut import write
     W, H = 720, 1280
     G = lambda p: np.asarray(Image.open(p).convert("L").resize((W, H), Image.LANCZOS), np.float32)
-    for f in range(N(END))[job[0]::job[1]]:
+    for f in range(START, N(END))[job[0]::job[1]]:
         t = f / FPS
         if clinks()[0] <= t < GLOW:
             im = G(f"{D}/c/{f:04d}.png")
@@ -478,9 +498,9 @@ def cut():
     sound(f"{D}/fx.wav")
     ins = sum([["-i", f"{ROOT}/build/rough/s{k:02d}.wav"] for k in K], [])
     chain = "".join(f"[{i + 1}]aresample=48000,adelay={int(a * 1000)}:all=1[a{i}];" for i, a in enumerate(AT))
-    chain += "".join(f"[a{i}]" for i in range(len(K))) + f"[{len(K) + 1}]amix=inputs={len(K) + 1}:normalize=0,apad,atrim=0:{END}[a]"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", f"{D}/o/%04d.png", *ins, "-i", f"{D}/fx.wav", "-filter_complex", chain, "-map", "0:v", "-map", "[a]",
-                    "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", f"{ROOT}/renders/ep1_coin.mp4"], check=True)
+    chain += "".join(f"[a{i}]" for i in range(len(K))) + f"[{len(K) + 1}]amix=inputs={len(K) + 1}:normalize=0,apad,atrim={START / FPS}:{END},asetpts=PTS-STARTPTS[a]"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-start_number", str(START), "-i", f"{D}/o/%04d.png", *ins, "-i", f"{D}/fx.wav", "-filter_complex", chain, "-map", "0:v", "-map", "[a]",
+                    "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", f"{ROOT}/renders/ep1_{'lift' if START else 'coin'}.mp4"], check=True)
 
 
 if __name__ == "__main__":
@@ -497,4 +517,4 @@ if __name__ == "__main__":
     elif sys.argv[1] == "cut":
         cut()
     else:
-        print(len(full), len(only), [round(v, 2) for v in (*AT, FLICK, FALL, GLOW, TOUCH, UP, CLOSE, OPEN, GASP, END)])
+        print(len(full), len(only), [round(v, 2) for v in (*AT, FLICK, FALL, GLOW, RISE, UP, CLOSE, OPEN, GASP, END)])
