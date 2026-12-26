@@ -145,7 +145,7 @@ def render(frames, out):
 
         def flat(pts, mat, lift):                               # pts：停下來那格的畫面位置（離中心幾度的正切值）
             sb.mesh("window", [MO - away * K + (away + right * u + Vector((0, 0, v))) * (K - lift) for u, v in pts], [(0, 1, 2, 3)], mat)
-        flat(((-.2055, .400), (.2055, .400), (.152, -.385), (-.152, -.385)), ink, 0)
+        flat(((-.156, .334), (.156, .334), (.1155, -.318), (-.1155, -.318)), ink, 0)      # 細框，不用跟提燈的柱子一樣粗
         flat(((-.137, .3156), (.137, .3156), (.0985, -.299), (-.0985, -.299)), glass, .04)
         # 周圍的簡單裝飾：尖拱石框（雙線）、小圓花、窗台。都是平貼牆面的線，鏡頭停下來時剛好在畫面外
         stone = craft.sheer(.55, "tracery")
@@ -156,14 +156,14 @@ def render(frames, out):
             """尖拱：兩段弧在上面交會。"""
             up = [(w * (1 - math.sin(math.pi / 2 * k / 14) ** 1.7), z1 + h * math.sin(math.pi / 2 * k / 14) ** .9) for k in range(15)]
             return [(w, z0)] + up + [(-u, v) for u, v in up[::-1][1:]] + [(-w, z0)]
-        line(gothic(.262, -.43, .40, .36), .05)
-        line(gothic(.300, -.43, .41, .42), .022)
+        line(gothic(.232, -.43, .36, .36), .045)
+        line(gothic(.268, -.43, .37, .42), .02)
         ring = lambda cx, cz, r: [(cx + r * math.cos(math.tau * k / 24), cz + r * math.sin(math.tau * k / 24)) for k in range(25)]
-        line(ring(0, .535, .078), .028)
+        line(ring(0, .485, .072), .028)
         for k in range(4):
-            line(ring(.034 * math.cos(math.tau * k / 4), .535 + .034 * math.sin(math.tau * k / 4), .034), .016)
-        flat(((-.345, -.43), (.345, -.43), (.345, -.462), (-.345, -.462)), ink, 0)
-        flat(((-.315, -.462), (.315, -.462), (.295, -.488), (-.295, -.488)), stone, 0)
+            line(ring(.031 * math.cos(math.tau * k / 4), .485 + .031 * math.sin(math.tau * k / 4), .031), .016)
+        flat(((-.31, -.43), (.31, -.43), (.31, -.455), (-.31, -.455)), ink, 0)
+        flat(((-.285, -.455), (.285, -.455), (.268, -.476), (-.268, -.476)), stone, 0)
     wink = [.4]
     sc, st, st2 = bpy.context.scene, e.Stage(), e.Stage()
     G = lambda o: o.matrix_world
