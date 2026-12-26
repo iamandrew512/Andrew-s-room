@@ -1,5 +1,5 @@
-"""全片預覽：開場 → 打翻酒杯、轉硬幣到全黑 → 拿起、驚呆、沮喪、窗戶 → 提燈、夜路 → 切黑。有字幕、沒聲音、每秒 12 格 → renders/ep1_full.mp4。
-字幕時間（秒，全片）照錄音量到的長度排；旁白重錄後再照實際長度調。"""
+"""全片預覽：開場 → 打翻酒杯、轉硬幣到全黑 → 拿起、驚呆、沮喪、窗戶 → 提燈、夜路 → 切黑。有字幕和旁白、還沒有音效，每秒 12 格 → renders/ep1_full.mp4。
+旁白和字幕的時間在 ep1_voice.py。"""
 import os
 import shutil
 import subprocess
@@ -9,6 +9,7 @@ import ep1_coin as c
 import ep1_open_film as o
 import ep1_road_film as r
 import ep1_spill_film as s
+import ep1_voice
 from ep1_coin import FPS, ROOT, sm
 
 STEP = 2
@@ -24,12 +25,9 @@ RO = len(FILM) * STEP / FPS
 FILM += [("road", n) for n in range(0, int(r.SHUT * FPS), STEP)]
 FILM += [("black", 0)] * 6
 J = SP + s.JOIN
-SUBS = [(1.75, 3.6, "小菜把硬幣變不見了，"), (3.9, 5.3, "但卻沒有人看見。"), (6.3, SP + 2.5, "他又變了一次，動作更大，"),
-        (SP + 2.8, SP + 4.2, "結果撞翻了酒杯。"), (SP + 4.3, SP + 5.7, "這次，大家都看過來了，"), (SP + 5.75, SP + 6.95, "但看的是那杯酒。"),
-        (J + c.AT[0], J + c.AT[0] + 3.5, "達叔壓住那枚硬幣，\n在桌上輕輕一轉。"), (J + c.AT[1], J + c.AT[1] + 1.1, "一個人停下來看。"), (J + c.AT[2], J + c.AT[2] + .7, "又一個。"), (J + c.AT[3], J + c.FALL, "等硬幣倒下，\n整桌都安靜了。"),
-        *((CO + c.AT[k], CO + c.AT[k] + d, t) for k, d, t in ((4, 1.7, "他拿起硬幣，握在手裡。"), (5, 1.3, "他慢慢打開手。"), (6, 1.8, "硬幣，竟然不見了！"), (7, 1.3, "全場的人都驚呆了。"))),
-        *((RO + a, RO + z, t) for a, z, t in ((.9, 3.0, "回家的路上，小菜問達叔："), (3.1, 5.5, "同一招，為什麼你變，\n大家就看？"), (5.7, 8.2, "達叔沒回答，\n把拳頭伸到他面前。"), (8.35, 10.0, "小菜忍不住，靠了過去。"),
-                                              (10.2, 12.9, "達叔笑了：\n你看，你也靠過來了。"), (13.15, 15.15, "觀眾有了期待，"), (15.45, 17.75, "自然就會靠過來。")))]
+LAND = RO + 17.01                         # 硬幣落到小菜手心（ep1_road_film 算出來印的 land）
+VOICE = ep1_voice.plan(SP, J, CO, RO, LAND)
+SUBS = [(a, z + .12, t) for a, z, t in ep1_voice.times(VOICE)]
 
 
 def raw(p):
@@ -79,4 +77,5 @@ if __name__ == "__main__":
     os.makedirs(f"{B}/full")
     with Pool(4) as pool:
         pool.map(frame, range(len(FILM)))
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS // STEP), "-i", f"{B}/full/%04d.png", "-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart", f"{ROOT}/renders/ep1_full.mp4"], check=True)
+    ep1_voice.build(VOICE, len(FILM) * STEP / FPS)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS // STEP), "-i", f"{B}/full/%04d.png", "-i", ep1_voice.OUT, "-c:a", "aac", "-b:a", "160k", "-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart", f"{ROOT}/renders/ep1_full.mp4"], check=True)
