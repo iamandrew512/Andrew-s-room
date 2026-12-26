@@ -63,3 +63,4 @@
 腳本 `scripts/ep1_coin.py`，分鏡圖 `renders/ep1_coin_boards.jpg`。`renders/ep1_coin.mp4` 還是舊版，使用者同意分鏡後才算動畫。
 待確認：拿起時觀眾抬頭跟著看的感覺不夠明顯。
 「比一」手勢已照使用者照片改正：左手的 finger3 才是食指（finger0 是小指），拇指朝鏡頭。單張 `renders/ep1_coin_press.jpg`；其餘分鏡使用者說 OK。
+轉硬幣的手部動作：按住 → 手腕往回蓄力 → 快速一撥、食指彈直 → 收手（`ep1_coin.py` 的 twist／spin）。簡單動畫 `renders/ep1_flick.mp4`，等使用者看。

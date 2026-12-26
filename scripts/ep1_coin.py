@@ -46,7 +46,13 @@ def spin(t):
     L = FALL - FLICK
     w = sm(t, FALL - 1.3, FALL)
     f = lambda s, w: 3.1 * s - .95 * s * s / L + 2.5 * w ** 3
-    return f(s, w) * round(f(L, 1)) / f(L, 1)
+    back = .16 * sm(t, FLICK - .6, FLICK - .15) * (1 - sm(t, FLICK - .1, FLICK + .08))   # 蓄力：先被手指往回帶一點
+    return f(s, w) * round(f(L, 1)) / f(L, 1) - back
+
+
+def twist(t):
+    """手繞著指尖轉幾度：往回蓄力 → 快速一撥 → 慢慢回正。"""
+    return -30 * sm(t, FLICK - .6, FLICK - .15) + 72 * sm(t, FLICK - .1, FLICK + .1) - 42 * sm(t, FLICK + .3, FLICK + .9)
 
 
 def render(frames, out):
@@ -59,6 +65,8 @@ def render(frames, out):
 
     TOP = s3.TOP
     faces.GRIP["point"] = ((86, 98, 64), (84, 98, 64), (82, 96, 62), (50, -10, -6), (26, 32, 0))      # 3 號是食指、4 號拇指
+    faces.GRIP["flick"] = (*faces.GRIP["point"][:3], (18, -14, -12), faces.GRIP["point"][4])
+    faces.GRIP["load"] = (*faces.GRIP["point"][:3], (66, 4, 6), faces.GRIP["point"][4])
     sb.POSE = 1
     m, x = sb.load()
     cap, lady, youth = s3.cast(m, "cap", "lady", "youth")
@@ -132,7 +140,7 @@ def render(frames, out):
             o.hide_render = v < .999 or o in drift and v < 1
 
     cam = sc.camera
-    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 1080, 1920, 27
+    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 1080, 1920, int(os.environ.get("PCT", 27))
     sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.denoiser = 8, True, "OPENIMAGEDENOISE"
     sc.render.use_persistent_data = True
 
@@ -166,27 +174,34 @@ def render(frames, out):
             fell = t >= FALL
             t = min(t, FALL)
             st.apply(t)
-            faces.grip(m, "point")
+            if t < FLICK - .1:                              # 蓄力時食指彎、撥出去時彈直
+                faces.grip(m, "point", other="load", mix=sm(t, FLICK - .6, FLICK - .15))
+            else:
+                faces.grip(m, "load", other="flick", mix=sm(t, FLICK - .1, FLICK + .1))
             for q in ("finger4_1.L", "finger4_2.L"):          # 拇指收在拳頭上（朝鏡頭彎，看起來較短）
                 m.pose.bones[q].matrix_basis = m.pose.bones[q].matrix_basis @ Matrix.Scale(.62, 4)
             k = roll(t)
             X = -(1 - k) * TURNS * math.tau * R
             wob = sm(t, FALL - 1.3, FALL)
             th = math.radians(90) * wob ** 2.2
-            if t < FLICK:
+            if t < FLICK - .6:
                 mat = rot(TURNS * math.tau * k, 4, "Y")
             else:
                 mat = rot(math.tau * spin(t), 4, "Z") @ rot(th, 4, "X")
             p = Vector((c.x + X, c.y, TOP + .006 + R * max(math.cos(th), .12)))
             place(p, mat, 0 if fell else .4)
             # 食指：伸進來按住，再撥開
-            a, b = sm(t, STOP - .75, STOP), sm(t, FLICK - .06, FLICK + .5)
-            press_z = -.006 * sm(t, STOP, STOP + .12)
-            goal = Vector((c.x, c.y, TOP + .006 + 2 * R + .012)) + Vector((.55, .1, .75)) * (1 - a) + Vector((.85, .1, .55)) * b + Vector((0, 0, press_z))
-            goal.x -= .05 * math.sin(math.pi * sm(t, FLICK - .25, FLICK + .1))         # 撥之前先往反方向帶一下
+            a, pop, b = sm(t, STOP - .75, STOP), sm(t, FLICK - .03, FLICK + .14), sm(t, FLICK + .35, FLICK + 1.05)
+            push = -.008 * sm(t, STOP, STOP + .12) * (1 - pop)
+            goal = Vector((c.x, c.y, TOP + .006 + 2 * R + .012 + push)) + Vector((.55, .1, .75)) * (1 - a) + Vector((.10, -.05, .17)) * pop + Vector((.85, .1, .5)) * b
+            pb, W = m.pose.bones["hand.L"], G(m)               # 主要靠手腕撥，身體只帶一點點
+            hub = W @ pb.head
+            pb.matrix = W.inverted() @ Matrix.Translation(hub) @ rot(math.radians(.85 * twist(t)), 4, "Z") @ Matrix.Translation(-hub) @ W @ pb.matrix
+            m.matrix_world = Matrix.Translation(hub) @ rot(math.radians(.1 * twist(t)), 4, "Z") @ Matrix.Translation(-hub) @ W
+            bpy.context.view_layer.update()
             shift(goal - G(m) @ m.pose.bones["finger3_2.L"].tail)
             u = sm(t, FLICK + .5, FALL - 1.0)
-            pan = .19 * sm(t, STOP - .7, STOP) * (1 - sm(t, FLICK + .1, FLICK + 1.0))       # 按住時往右帶一點，整隻手入鏡
+            pan = .19 * sm(t, STOP - .7, STOP) * (1 - sm(t, FLICK + .4, FLICK + 1.3))       # 按住時往右帶一點，整隻手入鏡
             at = p + Vector((pan, 0, .17 * (1 - u)))
             el = math.radians(7 + 82.95 * u - 5 * pan / .19)        # 按住時鏡頭低一點，拳頭才會落在亮的背景上
             pos = at + Vector((0, -math.cos(el), math.sin(el))) * DIST
@@ -310,7 +325,7 @@ if __name__ == "__main__":
         fs = [N(v) for v in (.5, 1.6, STOP + .5, FLICK + .25, AT[1] + .5, AT[2] + .3, FALL - .8, FALL - .08)] + [last] + [N(v) for v in (GLOW + .1, GLOW + .8, TOUCH + .1, TOUCH + 1, TOUCH + 1.8, UP - .4, END - .1)]
         render(fs[int(sys.argv[2])::int(sys.argv[3])], T)
     elif sys.argv[1] == "one":                                # 只算指定的格
-        render([int(v) for v in sys.argv[2:]], f"{ROOT}/build/coin2_t")
+        render([int(v) for v in sys.argv[3:]], f"{ROOT}/build/{sys.argv[2]}")
     elif sys.argv[1] == "cut":
         cut()
     else:
