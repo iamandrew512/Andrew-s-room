@@ -59,6 +59,15 @@ def spin(t):
     return .5 + f(min(max(t - FLICK, 0), L)) * goal / f(L)
 
 
+def clinks():
+    """快倒時硬幣敲桌面的時間點，越來越密。"""
+    s, gap, out = FALL - 1.3, .2, []
+    while s < FALL - .04:
+        out.append(s)
+        s, gap = s + gap, max(gap * .86, .045)
+    return out
+
+
 def glide(keys, t, width=.30):
     """把幾個關鍵值連成一條平滑曲線（高斯平均），速度不會突然變。"""
     total = val = 0
@@ -220,7 +229,7 @@ def render(frames, out):
 
     def desk(t):
         """桌上那段在 t 秒的樣子：硬幣、手、鏡頭。"""
-        t = min(t, FALL)
+        now, t = t, min(t, FALL)                            # 倒下後硬幣不動，鏡頭繼續慢慢繞
         st.apply(t)
         k, wob = roll(t), sm(t, FALL - 1.3, FALL)
         X = -(1 - k) * full
@@ -244,7 +253,7 @@ def render(frames, out):
         far = lambda t: -(1 - roll(max(t, 0))) * full if t > 0 else -full + V0 * t
         cx = sum(far(t + q / 10) * math.exp(-.5 * (q / 2.5) ** 2) for q in range(-6, 7)) / sum(math.exp(-.5 * (q / 2.5) ** 2) for q in range(-6, 7))
         top = FALL - .7
-        az = glide(((-1, 66), (0, 54), (HIT, 10), (FLICK + .6, -4), (top, AZ), (99, AZ)), t)
+        az = glide(((-1, 66), (0, 54), (HIT, 10), (FLICK + .6, -4), (top, AZ * .72), (GLOW - .2, AZ), (99, AZ)), now)
         el = glide(((-1, 7), (0, 6), (HIT, 3.5), (FLICK + .2, 6), (top, 89.95), (99, 89.95)), t)
         dist = glide(((-1, 1.5), (0, 1.55), (HIT, 2.15), (FLICK + .5, 2.0), (top, DIST), (99, DIST)), t)
         side = glide(((0, .10), (HIT - .4, .16), (FLICK + .2, .17), (FLICK + 1.2, 0), (99, 0)), t)
@@ -294,18 +303,18 @@ def render(frames, out):
         if os.path.exists(path):
             continue
         unkey()
-        if t < FALL + 1 / FPS:                              # ---- 桌上
-            fell = t >= FALL
+        if t < GLOW:                              # ---- 桌上
+            fell = t >= FALL or bool(os.environ.get("COIN"))   # COIN=1：只算硬幣，合成變黑用
             pos, at, p, el = desk(t)
             level(0 if fell else 1, 0 if fell else .22 + .78 * sm(el, 12, 70))
             board.hide_render = fell
             s3.follow(e.behind(pos, at) if el < 60 else pos.lerp(Vector((.2, -9, 5)), .9))
-            if not fell:
+            if t < FALL:
                 blurred(t)
             cam.data.lens = LENS
             cam.data.dof.focus_distance = (p - pos).length
             cam.data.dof.aperture_fstop = .5
-            if fell:
+            if t >= FALL:
                 shoot(pos, at, path)
             else:
                 sc.render.filepath = path
@@ -365,12 +374,8 @@ def sound(path):
     turns = np.interp(T, ts, [spin(s) for s in ts])
     env = np.minimum(ramp(FLICK, FLICK + .15), 1 - ramp(FALL - .02, FALL)) * (T < FALL)
     out += band(rng.normal(0, 1, n), 2400, 6500) * .035 * env * (.45 + .55 * np.abs(np.cos(math.tau * turns)))
-    s = FALL - 1.15                                          # 快倒時敲桌面越來越密
-    gap = .17
-    while s < FALL - .03:
-        out += ting(s, .03 + .03 * (s - FALL + 1.15), .05)
-        s += gap
-        gap = max(gap * .84, .028)
+    for s in clinks():                                       # 快倒時敲桌面越來越密
+        out += ting(s, .03 + .03 * (s - FALL + 1.3), .05)
     out += ting(FALL - .02, .11, .05)
     out *= np.where(T > FALL + .12, 0, 1)
     glow = sum(np.sin(math.tau * f * T) * a for f, a in ((196, .5), (294, .35), (392, .3), (588, .12)))
