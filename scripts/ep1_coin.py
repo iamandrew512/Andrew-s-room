@@ -123,6 +123,7 @@ def render(frames, out):
     import bpy
     from mathutils import Matrix, Vector
 
+    import craft
     import ep1_film as e
     from ep1_film import faces, s3, sb
 
@@ -146,6 +147,23 @@ def render(frames, out):
             sb.mesh("window", [MO - away * K + (away + right * u + Vector((0, 0, v))) * (K - lift) for u, v in pts], [(0, 1, 2, 3)], mat)
         flat(((-.2055, .400), (.2055, .400), (.152, -.385), (-.152, -.385)), ink, 0)
         flat(((-.137, .3156), (.137, .3156), (.0985, -.299), (-.0985, -.299)), glass, .04)
+        # 周圍的簡單裝飾：尖拱石框（雙線）、小圓花、窗台。都是平貼牆面的線，鏡頭停下來時剛好在畫面外
+        stone = craft.sheer(.55, "tracery")
+        P = lambda u, v: MO - away * K + (away + right * u + Vector((0, 0, v))) * (K + .06)
+        line = lambda pts, w: s3.limb([P(u, v) for u, v in pts], [w] * len(pts), stone)
+
+        def gothic(w, z0, z1, h):
+            """尖拱：兩段弧在上面交會。"""
+            up = [(w * (1 - math.sin(math.pi / 2 * k / 14) ** 1.7), z1 + h * math.sin(math.pi / 2 * k / 14) ** .9) for k in range(15)]
+            return [(w, z0)] + up + [(-u, v) for u, v in up[::-1][1:]] + [(-w, z0)]
+        line(gothic(.262, -.43, .40, .36), .05)
+        line(gothic(.300, -.43, .41, .42), .022)
+        ring = lambda cx, cz, r: [(cx + r * math.cos(math.tau * k / 24), cz + r * math.sin(math.tau * k / 24)) for k in range(25)]
+        line(ring(0, .535, .078), .028)
+        for k in range(4):
+            line(ring(.034 * math.cos(math.tau * k / 4), .535 + .034 * math.sin(math.tau * k / 4), .034), .016)
+        flat(((-.345, -.43), (.345, -.43), (.345, -.462), (-.345, -.462)), ink, 0)
+        flat(((-.315, -.462), (.315, -.462), (.295, -.488), (-.295, -.488)), stone, 0)
     wink = [.4]
     sc, st, st2 = bpy.context.scene, e.Stage(), e.Stage()
     G = lambda o: o.matrix_world
