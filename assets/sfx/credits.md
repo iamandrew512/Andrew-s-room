@@ -10,6 +10,7 @@ Mixkit 和 Pixabay 有真人驗證，擋下自動下載，所以檔案由使用�
 | cup_fall_1.mp3 | sumaga123-wood-hit-432148.mp3 | sumaga123 | 432148 | 2026-12-26（UTC） | 1.33 秒，44.1 kHz 單聲道，讀得到；敲擊在 0.72 秒，使用者選定當酒杯翻倒 |
 | coin_flip_1.mp3 | soundreality-coin-flip-640739.mp3 | SoundReality | 640739 | 2026-12-26（UTC） | 2.16 秒，48 kHz 立體聲，讀得到；0.09 秒彈、0.2–0.66 秒空中的金屬餘音、0.69 秒接住。使用者：畫面沒有彈起來，「彈」那一聲不要 |
 | coin_ding_1.mp3 | freesound_gamestudio-drop-coin-384921.mp3 | freesound_gamestudio | 384921 | 2026-12-26（UTC） | 1.10 秒，44.1 kHz 立體聲，讀得到；結尾的叮 |
+| coin_roll_1.mp3 | freesound_community-paradonuyor-80491.mp3 | freesound_community | 80491 | 2026-12-26（UTC） | 10.42 秒，24 kHz 立體聲，讀得到；只取中間純滾動約 1.0–6.2 秒（前面是起滾的撞擊，6.4 秒後是倒下的脆響），錄得小聲要調大 |
 | tavern_1.mp3 | freesound_community-tavern_ambience_inside_laughter-73008.mp3 | freesound_community | 73008 | 2026-12-26（UTC） | 37.54 秒，24 kHz 立體聲，讀得到；16–20 秒、28 秒之後比較吵 |
 
 原始網址：從檔名只看得出編號，確切頁面網址待補（請使用者貼）。
