@@ -55,6 +55,25 @@ def roll(t):
     return (x + V1 * b - V1 * b * b / (2 * BRAKE)) / full
 
 
+def far(t):
+    """硬幣離手指還有多遠（負的，左邊）；t<0 是前一段從酒杯那邊滾過來。"""
+    full = TURNS * math.tau * R
+    return -(1 - roll(t)) * full if t > 0 else -full + V0 * t
+
+
+def lane(t):
+    """桌面鏡頭：從側面跟著硬幣滾（接小菜打翻酒杯那段）→ 按住 → 環繞升到正上方。"""
+    top = FALL - .7
+    w = [math.exp(-.5 * (q / 2.5) ** 2) for q in range(-6, 7)]
+    cx = sum(far(t + q / 10) * k for q, k in zip(range(-6, 7), w)) / sum(w)
+    az = glide(((-9, 0), (.2, 0), (HIT, 9), (FLICK + .6, -4), (top, AZ), (99, AZ)), t)
+    el = glide(((-9, 5), (0, 5), (HIT, 3.5), (FLICK + .2, 6), (top, 89.95), (99, 89.95)), t)
+    dist = glide(((-9, 2.35), (0, 2.35), (HIT, 2.15), (FLICK + .5, 2.0), (top, DIST), (99, DIST)), t)
+    side = glide(((-9, .12), (0, .12), (HIT - .4, .16), (FLICK + .2, .17), (FLICK + 1.2, 0), (99, 0)), t)
+    rise = glide(((-9, .20), (0, .20), (HIT, .16), (FLICK + .4, .14), (top, 0), (99, 0)), t)
+    return az, el, dist, side, rise, cx
+
+
 def spin(t):
     """轉了幾圈：手指推的瞬間加速，放手後摩擦慢慢減速，快倒時晃得越來越急；停在鏡頭看是正的角度。"""
     w0, L = 4.4, FALL - FLICK
@@ -288,14 +307,8 @@ def render(frames, out):
         m.matrix_world = W
         bpy.context.view_layer.update()
         # 鏡頭：貼著桌面迎著硬幣 → 繞到側面 → 一邊環繞一邊升到正上方，從頭到尾沒有停
-        far = lambda t: -(1 - roll(max(t, 0))) * full if t > 0 else -full + V0 * t
-        cx = sum(far(t + q / 10) * math.exp(-.5 * (q / 2.5) ** 2) for q in range(-6, 7)) / sum(math.exp(-.5 * (q / 2.5) ** 2) for q in range(-6, 7))
+        az, el, dist, side, rise, cx = lane(t)
         top = FALL - .7
-        az = glide(((-1, 66), (0, 54), (HIT, 10), (FLICK + .6, -4), (top, AZ), (99, AZ)), t)
-        el = glide(((-1, 7), (0, 6), (HIT, 3.5), (FLICK + .2, 6), (top, 89.95), (99, 89.95)), t)
-        dist = glide(((-1, 1.5), (0, 1.55), (HIT, 2.15), (FLICK + .5, 2.0), (top, DIST), (99, DIST)), t)
-        side = glide(((0, .10), (HIT - .4, .16), (FLICK + .2, .17), (FLICK + 1.2, 0), (99, 0)), t)
-        rise = glide(((0, .10), (HIT, .16), (FLICK + .4, .14), (top, 0), (99, 0)), t)
         on = sm(t, FLICK + .4, top)
         a, e_ = math.radians(az), math.radians(el)
         at = Vector((cx, c.y, TOP + R)).lerp(p, on) + Vector((side, 0, rise))

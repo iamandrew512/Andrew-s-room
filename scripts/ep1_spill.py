@@ -9,7 +9,7 @@ NAMES = ["1 另一隻手拿出硬幣", "2 放進手心，握住", "3 沒人看�
          "5 撞翻酒杯", "6 杯子倒下，鏡頭停住", "7 不動：大家低頭看酒", "8 還是不動：硬幣滾進來", "9 鏡頭跟著硬幣往右", "10 滾到達叔面前"]
 
 
-def render(todo):
+def render(todo, film=False):
     sys.argv = ["x", "11", "0", "1", "27"]
     import bpy
     from mathutils import Matrix, Vector
@@ -185,6 +185,11 @@ def render(todo):
         bpy.ops.render.render(write_still=True)
 
     face = rot(math.pi, 4, "Z")
+    if film:
+        from types import SimpleNamespace
+
+        import ep1_spill_film
+        return ep1_spill_film.run(todo, SimpleNamespace(**{k: v for k, v in locals().items() if k != "film"}))
     V = Vector
     os.makedirs(OUT, exist_ok=True)
     for n in todo:
