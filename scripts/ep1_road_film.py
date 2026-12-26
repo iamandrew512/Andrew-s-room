@@ -14,9 +14,10 @@ HALT = 5.7                               # 停下腳步
 FISTED = 7.5                             # 拳頭伸到小菜面前
 LEAN = 9.9                               # 小菜靠到最近
 LAUGH = 11.0
-OFFER = 14.7                             # 小菜伸出手心
-DROP = 15.7                              # 達叔的手打開，硬幣落下
-SHUT = 18.9                              # 小菜握起來＝全黑
+OPEN = 14.45                             # 「觀眾有了期待，」拳頭已翻成手心朝上，打開，硬幣躺在手裡
+OFFER = 15.4                             # 小菜伸出手心，達叔把手移到上方
+FLIP, TURN = 15.95, .46                  # 「自然就會靠過來。」手腕一翻，硬幣滑下去
+SHUT = 16.80                             # 話講完，小菜接住、手一握，下一格直接切黑（不是淡出，不停留）
 END = SHUT + 1.2
 SPEED, STRIDE = 1.45, 1.15               # 走路，跟舊版夜路一樣
 
@@ -78,13 +79,15 @@ def run(todo, S):
         bm.free()
         o.matrix_world = Matrix.Identity(4)
 
+    WAY = 1
+    wrist = lambda t: 180 * (sm(t, OPEN - .60, OPEN + .05) - sm(t, FLIP, FLIP + TURN))
     slow = lambda t: min(t, HALT) - (.5 * max(0, min(t, HALT) - (HALT - .9)) ** 2 / .9)
     total = slow(HALT)
     DOWN, HANG = S.DOWN, S.HANG
     LAMP0 = ((1.0, .85), (1.65, .90), (1.90, .85))         # 走路時提燈的手
     ASK_R, ASK_L = ((-.35, .85), (.30, 1.0), (.55, 1.15)), ((.50, .95), (1.05, 1.45), (1.35, 1.75))
     GIVE = ((.45, 1.10), (1.20, 1.38), (1.75, 1.35))
-    TAKE = ((.45, .80), (.95, 1.00), (1.45, 1.05))
+    TAKE = ((.55, .80), (1.20, .95), (1.85, 1.00))
     turn_keys = ((0, 0), (5.35, 0), (6.75, 180), (99, 180))
 
     def act(t):
@@ -101,15 +104,20 @@ def run(todo, S):
         shake = ha * math.sin(math.tau * 3.1 * (t - LAUGH))
         nod, tilt, jaw = path(((0, (.05, 0, 0)), (5.0, (.05, 0, 0)), (6.6, (.12, 0, 0)), (FISTED, (.16, 3, 0)), (LAUGH - .3, (.24, 4, 0)), (LAUGH + .35, (-.16, -5, 1)),
                                (LAUGH + 1.9, (-.10, -4, .9)), (LAUGH + 2.8, (.20, 3, .25)), (OFFER, (.45, 6, .1)), (99, (.45, 6, .1))), t, .16)
-        R = tri(((0, DOWN), (6.2, DOWN), (FISTED, S.FIST), (OFFER - .3, S.FIST), (OFFER + .7, GIVE), (DROP + .55, GIVE), (DROP + 1.6, DOWN), (99, DOWN)), t)
+        R = tri(((0, DOWN), (6.2, DOWN), (FISTED, S.FIST), (OPEN + .45, S.FIST), (OFFER + .35, GIVE), (99, GIVE)), t)
         L = tri(((0, LAMP0), (5.5, LAMP0), (7.0, S.SIDE), (99, S.SIDE)), t)
         S.figure(m, mw, nod, R, L, turn=th, tilt=tilt + 1.2 * shake, shift=(dx, 0, bob + .03 * step * math.sin(math.tau * (t - 5.3) / .95) ** 2), jaw=jaw * (.8 + .2 * shake))
-        k = sm(t, 6.5, FISTED) * (1 - sm(t, DROP + .6, DROP + 1.4))
+        k = sm(t, 6.5, FISTED)
         if k > 0:
-            orient(m, "R", (1, 0, .05 - .20 * sm(t, OFFER, OFFER + .7)), -1, k)
-        grips = ((6.0, "relax"), (7.0, "tight"), (DROP, "tight"), (DROP + .40, "open"), (DROP + 1.5, "relax"))
-        mix(m, "R", grips, t)
-        pad(m, sm(t, 6.7, 7.0) * (1 - sm(t, DROP, DROP + .12)))
+            to = V((1, 0, .05 - .15 * sm(t, FLIP, FLIP + TURN)))
+            orient(m, "R", to, -1, k)
+            pb = m.pose.bones["hand.R"]                     # 手腕轉動：手心朝下 0 度，朝上 180 度，轉的時候手心經過鏡頭這一側
+            G = m.matrix_world @ pb.matrix
+            c = m.matrix_world @ pb.head
+            pb.matrix = m.matrix_world.inverted() @ Matrix.Translation(c) @ rot(math.radians(WAY * wrist(t)), 4, to.normalized()) @ Matrix.Translation(-c) @ G
+            bpy.context.view_layer.update()
+        mix(m, "R", ((6.0, "relax"), (7.0, "tight"), (OPEN, "tight"), (OPEN + .42, "cup"), (FLIP, "cup"), (FLIP + TURN, "open")), t)
+        pad(m, sm(t, 6.7, 7.0) * (1 - sm(t, OPEN, OPEN + .12)))
         # 頭比身體先轉過來
         lead = min(max(glide(((0, 0), (5.0, 0), (6.1, 180), (99, 180)), t, .2) - th, 0), 60)
         if lead > .5:
@@ -126,7 +134,7 @@ def run(todo, S):
         # ---- 小菜：快步跟上、攤手問 → 停下 → 盯著拳頭，越靠越近 → 回正、伸出手心 → 握起來
         nx, tx, sx, sy, neck, jx = path(((0, (.30, 0, 0, 0, 0, 0)), (2.2, (.25, 0, 0, 0, 0, 0)), (3.0, (-.02, 5, 0, 0, 0, .35)), (4.7, (-.02, 5, 0, 0, 0, .35)), (5.6, (.02, 0, 0, 0, 0, 0)),
                                          (7.0, (.02, -3, 0, 0, 0, 0)), (8.3, (.12, 2, 0, 0, .15, 0)), (LEAN, (.22, 15, -.10, .4, 1, 0)), (LAUGH + .3, (.22, 15, -.10, .4, 1, .3)),
-                                         (LAUGH + 1.5, (.05, 10, -.06, .4, .7, .2)), (OFFER - .7, (.10, 7, -.05, .4, .3, 0)), (OFFER + .3, (.55, 8, -.10, .4, 0, 0)), (99, (.60, 8, -.10, .4, 0, 0))), t)
+                                         (LAUGH + 1.5, (.05, 7, .15, .4, .5, .2)), (OPEN - .2, (.10, 3, .42, .4, .1, 0)), (OFFER - .3, (.20, 3, .45, .4, 0, 0)), (OFFER + .3, (.45, 3, .45, .4, 0, 0)), (99, (.60, 4, .45, .4, 0, 0))), t)
         xR = tri(((0, DOWN), (2.3, DOWN), (3.1, ASK_R), (4.6, ASK_R), (5.6, DOWN), (99, DOWN)), t)
         xL = tri(((0, HANG), (2.3, HANG), (3.1, ASK_L), (4.6, ASK_L), (5.6, HANG), (OFFER - .7, HANG), (OFFER + .35, TAKE), (99, TAKE)), t)
         S.figure(x, walk, nx, xR, xL, tilt=tx, shift=(dx + sx, sy, bob), jaw=jx)
@@ -142,26 +150,30 @@ def run(todo, S):
         if k > 0:
             dip = .05 * sm(t, land, land + .06) * (1 - sm(t, land + .06, land + .35))          # 硬幣落下，手輕輕一沉
             orient(x, "L", (-1, 0, .05 - dip), 1, k)
-        mix(x, "L", ((OFFER - .5, "relax"), (OFFER + .2, "cup"), (SHUT - .75, "cup"), (SHUT, "tight")), t)
+        mix(x, "L", ((OFFER - .5, "relax"), (OFFER + .2, "cup"), (land + .04, "cup"), (SHUT, "tight")), t)
         bpy.context.view_layer.update()
         return dx
 
     faces.GRIP["cup"] = tuple(tuple(a + (b - a) * .55 for a, b in zip(p, q)) for p, q in zip(faces.GRIP["open"], faces.GRIP["relax"]))
     # ---- 硬幣：從達叔手裡掉下來，自由落體，在手心彈一小下
     land = 99
-    act(DROP + .1)
-    a0 = S.palm(m, "R") + V((-.05, 0, -.22))
+    def held(t):
+        """硬幣躺在達叔手心；手腕一斜就跟著斜。"""
+        u = math.radians(WAY * wrist(t))
+        return S.palm(m, "R") + V((.10, 0, 0)) + V((0, math.sin(u), -math.cos(u))) * .11
+    go = next(FLIP + i / 200 for i in range(200) if wrist(FLIP + i / 200) < 128)      # 斜到這裡硬幣就滑出去
+    act(go)
+    a0 = held(go)
     act(OFFER + 1.0)
     rest = S.palm(x, "L") + V((-.10, 0, .10))
     G = 38.0                                                # 人約 7 個單位高，換算的重力
     fall = math.sqrt(2 * max(a0.z - rest.z, .05) / G)
-    go = DROP + .14
     land = go + fall
     print("COIN", [round(v, 2) for v in (*a0, *rest)], "fall", round(fall, 2), "land", round(land, 2), flush=True)
 
     def coin_at(t):
         if t < go:
-            return a0, 0
+            return held(t), 0
         if t < land:
             q = (t - go) / fall
             return a0.lerp(rest, q) * 1 + V((0, 0, a0.z - (a0.z - rest.z) * q * q - (a0.z + (rest.z - a0.z) * q))), q
@@ -193,11 +205,11 @@ def run(todo, S):
             (LEAN + .1, mid + V((0, -4.9, -.3)), mid + V((0, 0, .15)), 46, f2),
             (LAUGH - .45, mid + V((0, -4.9, -.3)), mid + V((0, 0, .15)), 46, f2),
             (LAUGH + .75, f3 + V((-.62, -9.8, -.6)), f3 + V((-.62, 0, .60)), 45, f3),
-            (OFFER - .7, f3 + V((-.55, -9.3, -.5)), f3 + V((-.55, 0, .50)), 45, f3),
-            (DROP, rest + V((-.05, -5.2, .7)), rest + V((-.05, 0, .55)), 46, rest),
-            (DROP + .5, rest + V((-.05, -4.7, .9)), rest + V((-.05, 0, .38)), 46, rest),
-            (SHUT - 1.0, rest + V((0, -1.22, .86)), rest + V((0, 0, .02)), 50, rest),
-            (SHUT + .1, rest + V((0, -1.02, .72)), rest + V((0, 0, .02)), 50, rest), (99, rest + V((0, -1.02, .72)), rest + V((0, 0, .02)), 50, rest)]
+            (OPEN - .75, f3 + V((-.25, -9.4, -.5)), f3 + V((-.25, 0, .50)), 45, f3),
+            (OPEN + .30, f3 + V((.62, -7.0, .35)), f3 + V((.62, 0, .30)), 46, f3),
+            (FLIP, rest + V((.12, -5.7, .7)), rest + V((.12, 0, .72)), 46, a0),
+            (land + .10, rest + V((.05, -3.1, .85)), rest + V((.05, 0, .20)), 47, rest),
+            (SHUT, rest + V((0, -1.3, .75)), rest + V((0, 0, .03)), 50, rest), (99, rest + V((0, -1.3, .75)), rest + V((0, 0, .03)), 50, rest)]
     KEYS = [(t, (*p, *a, l, *q)) for t, p, a, l, q in KEYS]
 
     # 提燈正面以外的玻璃：剛接過來時跟酒館的牆一樣暗，再慢慢亮起來（窗戶只有中間一片梯形）
@@ -227,14 +239,15 @@ def run(todo, S):
         side_v.default_value = .45 + .55 * sm(t, .05, .7)
         p, q = coin_at(t)
         face = rot(math.radians(-62), 4, "X")                 # 躺在手心，稍微朝鏡頭
-        spin = rot(math.radians(-200 * (1 - q)), 4, "X") if q < 1 else Matrix.Identity(4)
-        gone = t > SHUT - .45                                 # 手指蓋上來，硬幣就直接不見（使用者決定，才不會穿出來）
-        S.place(p if go - .02 < t and not gone else V((0, 0, -30)), spin @ face @ S.face, .30 * sm(t, go, land + .3) * (1 - sm(t, SHUT - .75, SHUT - .42)))
+        u = WAY * (wrist(t if t < go else go) - 180)
+        spin = rot(math.radians(u * (1 - q)), 4, "X")
+        gone = t > SHUT - .17                                 # 手指蓋上來，硬幣就直接不見（使用者決定，才不會穿出來）
+        S.place(p if t > OPEN + .16 and not gone else V((0, 0, -30)), spin @ face @ S.face, .30 * sm(t, OPEN + .16, OPEN + .5) * (1 - sm(t, SHUT - .30, SHUT - .16)))
         cam.location = pos
         cam.rotation_euler = (at - pos).to_track_quat("-Z", "Y").to_euler()
         cam.data.lens = lens
         cam.data.dof.focus_distance = (foc - pos).length
-        cam.data.dof.aperture_fstop = .5 + .4 * sm(t, DROP, SHUT) + 5 * near ** 2
+        cam.data.dof.aperture_fstop = .5 + .4 * sm(t, FLIP, SHUT) + 5 * near ** 2
         sc.render.filepath = file
         bpy.ops.render.render(write_still=True)
 
