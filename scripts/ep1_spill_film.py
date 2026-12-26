@@ -14,7 +14,13 @@ STEP = int(os.environ.get("STEP", 2))     # 2＝每秒 12 格的預覽；定案�
 HITS = 3.05                              # 拳頭碰到酒杯
 ENTER = HITS + 1.10                      # 硬幣跟酒杯同一下被撞出去；杯子倒好它就滾進畫面
 JOIN = ENTER + .55                       # 這一刻＝ep1_coin.py 的 0 秒，之後的滾動、手、鏡頭都照那邊算
-END = JOIN + float(os.environ.get("TAIL", 3.1))
+DARK = JOIN + c.FALL                     # 硬幣躺平，全黑
+END = JOIN + c.END                       # 後面（發光、拿起、不見、全場驚呆）用 ep1_coin.py 算好的 build/coin2
+ONLY = bool(os.environ.get("COIN"))      # COIN=1：只算硬幣那層，桌面變暗用
+
+
+LAST = math.ceil(DARK * FPS / STEP) * STEP      # 躺平後的第一格
+SPAN = N(float(os.environ.get("FROM", 0))), N(float(os.environ.get("TO", END)))      # 只剪一段：FROM=秒 TO=秒
 
 
 def path(keys, t, width=.12):
@@ -167,14 +173,15 @@ def run(todo, S):
 
     def roller(t):
         """滾動的硬幣和跟拍鏡頭；算法跟 ep1_coin.py 一樣，再左右反過來。"""
-        k = t - JOIN
+        k = min(t - JOIN, c.FALL)
         full = c.TURNS * math.tau * R
         X = far(k)
         live = sm(k, c.FLICK + c.PUSH, c.FLICK + .6)
-        th = math.radians(3.5 * live)
+        prec, lie = c.rattle(k)
+        th = math.radians((90 - lie) if k > c.FALL - 1.3 else 3.5 * live)
         tilt = math.radians(2.2 * math.sin(k * 5.2) * (1 - sm(k, c.HIT - .3, c.HIT)))
-        p = V((-X + ox, LANE, TOP + .006 + R * math.cos(th)))
-        D = rot(math.tau * c.spin(k), 4, "Z") @ rot(th + tilt, 4, "X") @ rot(-math.tau * c.TURNS * (1 + X / full), 4, "Y")
+        p = V((-X + ox, LANE, TOP + .006 + R * max(math.cos(th), .12)))
+        D = rot(math.tau * (c.spin(k) + prec), 4, "Z") @ rot(th + tilt, 4, "X") @ rot(-math.tau * (c.TURNS * (1 + X / full) + prec), 4, "Y")
         az, el, dist, side, rise, cx = lane(k)
         a, q = math.radians(az), math.radians(el)
         at = V((-(cx + side) + ox, LANE, TOP + R + rise))
@@ -285,10 +292,10 @@ def run(todo, S):
         bpy.context.view_layer.update()
         return pos, at, look
 
-    os.makedirs(OUT, exist_ok=True)
+    os.makedirs(f"{OUT}/c", exist_ok=True)
     sc.cycles.samples = 12
     for f_ in todo:
-        path_ = f"{OUT}/{f_:04d}.png"
+        path_ = f"{OUT}/{'c/' if ONLY else ''}{f_:04d}.png"
         if os.path.exists(path_):
             continue
         t = f_ / FPS
@@ -310,7 +317,11 @@ def run(todo, S):
         cam.data.lens = 50
         cam.data.dof.focus_distance = (look - pos).length
         cam.data.dof.aperture_fstop = glide(((-1, .35), (1.4, .35), (2.1, .45), (HITS, .55), (ENTER, .6), (ENTER + 1.4, .5), (99, .5)), t)
-        s3.follow(e.behind(pos, at))
+        s3.follow(e.behind(pos, at) if (pos - at).z < .85 * (pos - at).length else pos.lerp(V((-.2, -9, 5)), .9))
+        if ONLY:
+            for o in sc.objects:
+                if o.type != "CAMERA" and o not in S.coin:
+                    o.hide_render = True
         sc.render.use_motion_blur, sc.render.motion_blur_shutter = True, 2.0
         sc.frame_set(1)
         sc.render.filepath = path_
@@ -318,12 +329,25 @@ def run(todo, S):
 
 
 def grade(job):
+    import numpy as np
     from PIL import Image, ImageOps
 
     import craft
-    for f in range(0, N(END), STEP)[job[0]::job[1]]:
-        im = ImageOps.mirror(Image.open(f"{OUT}/{f:04d}.png").convert("L")).resize((720, 1280), Image.LANCZOS)
-        craft.finish(im, f / FPS, (720, 1280)).save(f"{OUT}/o/{f // STEP:04d}.png")
+    G = lambda p: Image.open(p).convert("L").resize((720, 1280), Image.LANCZOS)
+    A = lambda p: np.asarray(G(p), np.float32)
+    first = JOIN + c.clinks()[0]
+    for n in range(*SPAN, STEP)[job[0]::job[1]]:
+        t = n / FPS
+        if t < first:
+            im = ImageOps.mirror(G(f"{OUT}/{n:04d}.png"))
+        elif t < JOIN + c.GLOW:                             # 桌面閃暗到全滅，硬幣亮度不變；躺平後硬幣完全不動
+            im = A(f"{OUT}/c/{min(n, LAST):04d}.png")
+            if t < DARK:
+                im = im + np.maximum(A(f"{OUT}/{n:04d}.png") - im, 0) * c.dim(t - JOIN)
+            im = ImageOps.mirror(Image.fromarray(np.clip(im, 0, 255).astype(np.uint8)))
+        else:
+            im = G(f"{ROOT}/build/coin2/{min(max(round((t - JOIN) * FPS), 247), c.N(c.END) - 1):04d}.png")
+        craft.finish(im, t, (720, 1280)).save(f"{OUT}/o/{(n - SPAN[0]) // STEP:04d}.png")
 
 
 def cut():
@@ -334,7 +358,7 @@ def cut():
     os.makedirs(f"{OUT}/o")
     with Pool(4) as pool:
         pool.map(grade, [(k, 4) for k in range(4)])
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS // STEP), "-i", f"{OUT}/o/%04d.png", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", f"{ROOT}/renders/ep1_spill.mp4"], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS // STEP), "-i", f"{OUT}/o/%04d.png", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", f"{ROOT}/renders/{os.environ.get('NAME', 'ep1_main')}.mp4"], check=True)
 
 
 if __name__ == "__main__":
@@ -344,4 +368,4 @@ if __name__ == "__main__":
     elif sys.argv[1] == "cut":
         cut()
     else:
-        print("frames", len(range(0, N(END), STEP)), "end", round(END, 2), "enter", round(ENTER, 2), "join", round(JOIN, 2), "stop", round(JOIN + c.STOP, 2))
+        print("frames", len(range(0, N(END), STEP)), "dark", round(DARK, 2), "last", LAST, "clinks", N(JOIN + c.clinks()[0]), "end", round(END, 2), "enter", round(ENTER, 2), "join", round(JOIN, 2), "stop", round(JOIN + c.STOP, 2))
