@@ -140,15 +140,15 @@ def render(frames, out):
     MO, right = e.wall(112, 12.70, 6.9), Vector((away.y, -away.x, 0))
     pane = None
     if LANTERN:
-        ink, glass = sb.emis("window_frame", (.150, .118, .070)), sb.emis("coin_window", (1.0, .88, .52))      # coin_ 開頭：不接總開關，亮度自己管
+        stone, glass = craft.sheer(.55, "tracery"), sb.emis("coin_window", (1.0, .88, .52))      # coin_ 開頭：不接總開關，亮度自己管
         pane = next(n for n in glass.node_tree.nodes if n.type == "EMISSION").inputs["Strength"]
 
         def flat(pts, mat, lift):                               # pts：停下來那格的畫面位置（離中心幾度的正切值）
-            sb.mesh("window", [MO - away * K + (away + right * u + Vector((0, 0, v))) * (K - lift) for u, v in pts], [(0, 1, 2, 3)], mat)
-        flat(((-.156, .334), (.156, .334), (.1155, -.318), (-.1155, -.318)), ink, 0)      # 細框，不用跟提燈的柱子一樣粗
+            for back in (0, .015) if mat is stone else (0,):      # 半透明的疊兩層，才跟石框的圓線一樣深
+                sb.mesh("window", [MO - away * K + (away + right * u + Vector((0, 0, v))) * (K - lift + back) for u, v in pts], [(0, 1, 2, 3)], mat)
+        flat(((-.156, .334), (.156, .334), (.1155, -.318), (-.1155, -.318)), stone, 0)      # 細框，跟石框同一個色調，不要跳出來
         flat(((-.137, .3156), (.137, .3156), (.0985, -.299), (-.0985, -.299)), glass, .04)
         # 周圍的簡單裝飾：尖拱石框（雙線）、小圓花、窗台。都是平貼牆面的線，鏡頭停下來時剛好在畫面外
-        stone = craft.sheer(.55, "tracery")
         P = lambda u, v: MO - away * K + (away + right * u + Vector((0, 0, v))) * (K + .06)
         line = lambda pts, w: s3.limb([P(u, v) for u, v in pts], [w] * len(pts), stone)
 
@@ -162,7 +162,7 @@ def render(frames, out):
         line(ring(0, .485, .072), .028)
         for k in range(4):
             line(ring(.031 * math.cos(math.tau * k / 4), .485 + .031 * math.sin(math.tau * k / 4), .031), .016)
-        flat(((-.31, -.43), (.31, -.43), (.31, -.455), (-.31, -.455)), ink, 0)
+        flat(((-.31, -.43), (.31, -.43), (.31, -.455), (-.31, -.455)), stone, 0)
         flat(((-.285, -.455), (.285, -.455), (.268, -.476), (-.268, -.476)), stone, 0)
     wink = [.4]
     sc, st, st2 = bpy.context.scene, e.Stage(), e.Stage()
