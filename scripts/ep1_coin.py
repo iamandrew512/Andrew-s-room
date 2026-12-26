@@ -58,7 +58,7 @@ def render(frames, out):
     from ep1_film import faces, s3, sb
 
     TOP = s3.TOP
-    faces.GRIP["point"] = ((-2, -14, -14), (72, 90, 56), (76, 92, 58), (78, 92, 60), (0, 30, 30))
+    faces.GRIP["point"] = ((86, 98, 64), (84, 98, 64), (82, 96, 62), (50, -10, -6), (26, 32, 0))      # 3 號是食指、4 號拇指
     sb.POSE = 1
     m, x = sb.load()
     cap, lady, youth = s3.cast(m, "cap", "lady", "youth")
@@ -81,9 +81,9 @@ def render(frames, out):
 
     def press(t=0):                                         # 手從上面伸下來，食指朝下
         at = s3.put(m, .15, .25, 3.65, .84, 10)
-        sb.arm(m, "L", at(-.75, 1.75), at(-1.6, 1.45), at(-2.25, .85), .25)
+        sb.arm(m, "L", at(-1.3, 2.0), at(-2.6, 1.6), at(-3.2, 1.4), .25)
         pb = m.pose.bones["hand.L"]                          # 前臂翻過來：手背朝上
-        pb.matrix = pb.matrix @ rot(math.radians(160), 4, "Y")
+        pb.matrix = pb.matrix @ rot(math.pi, 4, "Y")
         bpy.context.view_layer.update()
         sb.arm(m, "R", at(.7, 1.0), at(-.25, .4), at(-.6, .4), .25)
         s3.spin(m, 24)
@@ -167,6 +167,8 @@ def render(frames, out):
             t = min(t, FALL)
             st.apply(t)
             faces.grip(m, "point")
+            for q in ("finger4_1.L", "finger4_2.L"):          # 拇指收在拳頭上（朝鏡頭彎，看起來較短）
+                m.pose.bones[q].matrix_basis = m.pose.bones[q].matrix_basis @ Matrix.Scale(.62, 4)
             k = roll(t)
             X = -(1 - k) * TURNS * math.tau * R
             wob = sm(t, FALL - 1.3, FALL)
@@ -182,11 +184,11 @@ def render(frames, out):
             press_z = -.006 * sm(t, STOP, STOP + .12)
             goal = Vector((c.x, c.y, TOP + .006 + 2 * R + .012)) + Vector((.55, .1, .75)) * (1 - a) + Vector((.85, .1, .55)) * b + Vector((0, 0, press_z))
             goal.x -= .05 * math.sin(math.pi * sm(t, FLICK - .25, FLICK + .1))         # 撥之前先往反方向帶一下
-            shift(goal - G(m) @ m.pose.bones["finger0_2.L"].tail)
+            shift(goal - G(m) @ m.pose.bones["finger3_2.L"].tail)
             u = sm(t, FLICK + .5, FALL - 1.0)
-            el = math.radians(7 + 82.95 * u)
             pan = .19 * sm(t, STOP - .7, STOP) * (1 - sm(t, FLICK + .1, FLICK + 1.0))       # 按住時往右帶一點，整隻手入鏡
             at = p + Vector((pan, 0, .17 * (1 - u)))
+            el = math.radians(7 + 82.95 * u - 5 * pan / .19)        # 按住時鏡頭低一點，拳頭才會落在亮的背景上
             pos = at + Vector((0, -math.cos(el), math.sin(el))) * DIST
             level(0 if fell else 1, 0 if fell else .10 + .9 * sm(u, .05, .75))
             m.hide_render = False
