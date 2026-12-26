@@ -255,7 +255,7 @@ def cut():
     """無聲、不上字幕；前面接酒館最後那段（build/coin3，從 LEAD 格開始）。"""
     from multiprocessing import Pool
 
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     import craft
     os.makedirs(f"{OUT}/o", exist_ok=True)
@@ -266,8 +266,11 @@ def cut():
     for q in os.listdir(f"{OUT}/all"):
         os.remove(f"{OUT}/all/{q}")
     k = 0
+    first = ImageOps.mirror(Image.open(f"{OUT}/0000.png").convert("L").resize((720, 1280), Image.LANCZOS))
     for n in lead:
-        craft.finish(Image.open(f"{ROOT}/build/coin3/{n:04d}.png").convert("L").resize((720, 1280), Image.LANCZOS), n / FPS, (720, 1280)).save(f"{OUT}/all/{k:04d}.png")
+        im = Image.open(f"{ROOT}/build/coin3/{n:04d}.png").convert("L").resize((720, 1280), Image.LANCZOS)
+        im = Image.blend(im, first, sm(n / FPS, lead[-1] / FPS - .55, (lead[-1] + STEP) / FPS))      # 鏡頭停住、玻璃對齊，只有窗框慢慢長成提燈的框
+        craft.finish(im, n / FPS, (720, 1280)).save(f"{OUT}/all/{k:04d}.png")
         k += 1
     for i in range(len(range(0, N(END), STEP))):
         os.link(f"{OUT}/o/{i:04d}.png", f"{OUT}/all/{k:04d}.png")
