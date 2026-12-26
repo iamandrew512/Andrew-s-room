@@ -34,5 +34,8 @@ if __name__ == "__main__":
         v["ver"] = "A"
     C += [dict(id=v[0], kind="voice", name=v[2], sub=v[2], t=v[1], vol=1, on=True, gap=1, seg=v[3:], src="endb", ver="B") for v in END_B]
     C += [dict(id=i, kind="sfx", name=n, t=t, vol=v, on=True, len=l) for i, n, t, v, l in SFX]
+    kept = {q["id"]: q for q in json.load(open(f"{f.ROOT}/docs/editor-saves/2026-12-26_第三版旁白_定案.json"))["clips"]}
+    for q in C:                                             # 使用者調好的位置就是預設，存檔還沒讀到也不會看到舊位置
+        q.update({k: kept[q["id"]][k] for k in ("t", "vol", "on", "gap", "len") if q["id"] in kept and k in kept[q["id"]]})
     print("land", f.LAND, "total", len(f.FILM) / 12)
     json.dump(dict(fps=f.FPS // f.STEP, frames=len(f.FILM), cols=4, rows=6, fw=360, fh=640, tempo=TEMPO, clips=C), open(f"{f.ROOT}/editor/clips.json", "w"), ensure_ascii=False, indent=1)

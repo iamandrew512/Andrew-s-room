@@ -177,7 +177,7 @@ for(const[i,k]of[['vol',100],['gap',100],['len',1]]){let hot=false;
 $('tempo').onchange=async()=>{const v=+$('tempo').value;if(!ok()){$('tempo').value=tempo;return}await setTempo(v);save('settings/mix',{tempo:v,end})};
 function setEnd(v){if(v!=='A'&&v!=='B')return;end=v;if(sel&&!vis(by[sel]))sel=null;for(const b of document.querySelectorAll('[data-e]')){b.classList.toggle('on',b.dataset.e===v);b.setAttribute('aria-pressed',b.dataset.e===v)}draw();panel();shown=-1;if(!playing)paint(t)}
 document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{if(!ok())return;pause();const ch=end!==b.dataset.e;setEnd(b.dataset.e);if(ch)save('settings/mix',{tempo,end});t=50.4;play()});
-async function setTempo(v){if(![.9,1,1.1].includes(v))return;const k='voice'+Math.round(v*100);if(!buf[k]){say('載入這個速度的旁白');buf[k]=await sound(k);say('')}tempo=v;$('tempo').value=v;draw();panel();again();shown=-1;paint(t)}
+async function setTempo(v){if(![.9,1,1.1].includes(v))return;const k='voice'+Math.round(v*100);if(!buf[k]){say('載入這個速度的旁白');buf[k]=await sound(k);say('已連上，會自動存檔')}tempo=v;$('tempo').value=v;draw();panel();again();shown=-1;paint(t)}
 $('addn').onclick=()=>{const s=$('memo').value.trim();if(!s||!ok())return;save('notes/n'+Date.now(),{t:r2(t),text:s,by:'user'});$('memo').value=''};
 function listNotes(){$('notes').replaceChildren(...notes.map(n=>{const d=document.createElement('div'),b=document.createElement('button'),s=document.createElement('span'),x=document.createElement('button');
   b.textContent=(+n.t).toFixed(1)+' 秒';b.onclick=()=>{pause();t=+n.t;show()};s.textContent=(n.by==='claude'?'Claude：':'')+n.text;x.textContent='刪除';x.onclick=()=>save('notes/'+n.id,null);d.append(b,s,x);return d}))}
@@ -195,20 +195,22 @@ async function start(keep){
   const hit=()=>{$('lb').style.width=++got/job*100+'%'};
   const tmp=[];const q=[...Array(nS).keys()].map(i=>async()=>{tmp[i]=await get('img/s'+String(i).padStart(2,'0')+'.jpg','blob');hit()}).concat([...S,...new Set(C.map(c=>c.src).filter(Boolean)),'voice'+Math.round(tempo*100)].map(k=>async()=>{buf[k]=await sound(k);hit()}));
   await Promise.all([1,2,3,4,5].map(async()=>{while(q.length)await q.shift()()}));
-  sheets.push(...tmp);$('load').remove();$('play').disabled=false;draw();if(keep.t)t=Math.min(keep.t,total);if(keep.m)$('memo').value=keep.m;show();connect()}
+  sheets.push(...tmp);$('lt').textContent='讀取你存的位置';await new Promise(r=>{opened=r;connect()});$('load').remove();$('play').disabled=false;draw();if(keep.t)t=Math.min(keep.t,total);if(keep.m)$('memo').value=keep.m;shown=-1;show()}
+let opened=()=>{};
 async function connect(){
-  const lost=()=>{if(!ready){store=null;ready=true;say('沒有連上，改動不會存',1)}};
+  const lost=()=>{if(!ready){store=null;ready=true;say('沒有連上，改動不會存',1);opened()}};
   const slow=setTimeout(()=>ready||say('存檔讀得比較慢，還在試',1),10000);
   try{store=await window.claude?.use('db')||null}catch(e){store=null}
   if(!store){clearTimeout(slow);lost();return}
-  const dead=()=>{clearTimeout(slow);store=null;ready=true;say('連線斷了，重新打開網頁再改',1)};
+  const dead=()=>{clearTimeout(slow);store=null;ready=true;say('連線斷了，重新打開網頁再改',1);opened()};
+  let mixed=false,clipsIn=false;
   store.collection('clips').onSnapshot(s=>{
     const have={};s.docs.forEach(d=>have[d.id]=d.data());
     for(const c of C){const p='clips/'+c.id;if(wait[p]!==undefined||busy[p]||drag?.ids.includes(c.id))continue;const n={...base[c.id],...pick(have[c.id]||{})};if(F.some(k=>n[k]!==c[k])){Object.assign(c,n);place(c)}}
     lanes();panel();again();shown=-1;if(!playing)paint(t);
-    if(!s.metadata.fromCache&&!ready){ready=true;clearTimeout(slow);say('已連上，會自動存檔')}},dead);
+    if(!s.metadata.fromCache&&!ready){ready=true;clearTimeout(slow);say('已連上，會自動存檔');if(mixed)opened();else clipsIn=true}},dead);
   store.collection('notes').onSnapshot(s=>{notes=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.t-b.t);listNotes();draw()},()=>{});
-  store.doc('settings/mix').onSnapshot(s=>{const v=s.data()?.tempo;if(v&&v!==tempo)setTempo(v);const n=s.data()?.end||'A';if(n!==end&&!busy['settings/mix'])setEnd(n)},()=>{})}
+  store.doc('settings/mix').onSnapshot(async s=>{const v=s.data()?.tempo;if(v&&v!==tempo&&!busy['settings/mix'])await setTempo(v);const n=s.data()?.end||'A';if(n!==end&&!busy['settings/mix'])setEnd(n);if(!s.metadata.fromCache){mixed=true;if(clipsIn)opened()}},()=>{mixed=true;if(clipsIn)opened()})}
 const hot=window.claude?.hot;hot?.snapshot(()=>({t,m:$('memo').value}));
 const go=d=>start(d||{}).catch(()=>{$('lt').textContent='載入失敗，請重新打開這個網頁'});
 hot?.ready?hot.ready(go):go(hot?.data);
