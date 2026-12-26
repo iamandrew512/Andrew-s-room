@@ -95,4 +95,4 @@ if __name__ == "__main__":
         from multiprocessing import Pool
         os.makedirs(f"{f.B}/full", exist_ok=True)
         with Pool(4) as p:
-            p.map(sheet, range(-(-len(f.FILM) // (COLS * ROWS))), chunksize=1)
+            p.map(sheet, range(int((sys.argv + [0])[2]), -(-len(f.FILM) // (COLS * ROWS))), chunksize=1)     # img 22：只重拼第 22 張以後
