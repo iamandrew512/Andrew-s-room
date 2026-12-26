@@ -3,3 +3,5 @@ __pycache__/
 raw.png
 build/
 renders/joins/
+editor/img/
+editor/snd/
