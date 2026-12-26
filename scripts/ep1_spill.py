@@ -33,6 +33,18 @@ def render(todo, film=False):
                 if w.x < -1:
                     w.x -= 4.52
                     v.co = o.matrix_world.inverted() @ w
+    RIGHT = 1.84                                            # 桌子的短邊停在小菜身體前面：他站在桌子的一頭，身體不能插進桌子
+    for o in [o for o in bpy.data.objects if o.name.startswith(("table", "cloth", "rim", "lace"))]:
+        xs = [(o.matrix_world @ v.co).x for v in o.data.vertices]
+        if o.name.startswith("lace"):
+            if max(xs) > RIGHT - .04:
+                bpy.data.objects.remove(o)
+            continue
+        for v in o.data.vertices:
+            w = o.matrix_world @ v.co
+            if w.x > 1:
+                w.x = RIGHT
+                v.co = o.matrix_world.inverted() @ w
     sc, cam = bpy.context.scene, bpy.context.scene.camera
     B, W = x.pose.bones, lambda: x.matrix_world
     clean = {s: B[f"hand.{s}"].matrix_basis.copy() for s in "LR"}
@@ -52,7 +64,7 @@ def render(todo, film=False):
     for n in wood.node_tree.nodes:
         if n.type == "EMISSION" and not n.inputs["Strength"].links:
             n.inputs["Strength"].default_value *= .22
-    sb.mesh("board", [Vector((u, v, TOP + .004)) for u, v in ((LEFT, -3.55), (3.08, -3.55), (3.08, -.62), (LEFT, -.62))], [(0, 1, 2, 3)], wood)
+    sb.mesh("board", [Vector((u, v, TOP + .004)) for u, v in ((LEFT, -3.55), (RIGHT - .02, -3.55), (RIGHT - .02, -.62), (LEFT, -.62))], [(0, 1, 2, 3)], wood)
     wine = sb.emis("wine", (.035, .012, .004))
     shiny(wine, .06, (.75, .55, .32))
     coin = s3.coin_solid(Vector((0, 0, 0)))

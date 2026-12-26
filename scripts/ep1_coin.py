@@ -372,7 +372,7 @@ def render(frames, out):
             for v in o.data.vertices:
                 w = o.matrix_world @ v.co
                 if w.x < -1:
-                    w.x -= 4.52
+                    w.x -= 2.36                             # 短邊停在小菜身體前面（他站在 -5.9），身體不能插進桌子
                     v.co = o.matrix_world.inverted() @ w
         s3.mug(0, 0, 0, kind="goblet")
         mug = next(o for o in reversed(sc.collection.objects[:]) if o.type == "EMPTY" and o.name.startswith("mug"))
