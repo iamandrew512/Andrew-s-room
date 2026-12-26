@@ -1,7 +1,18 @@
 # 音效來源
 
-**目前還沒有任何檔案下載。** Mixkit 和 Pixabay 有真人驗證，擋下自動下載（2026-12-26），要由使用者用手機或電腦下載後傳上來。
-檔案到了再填：檔名、作者、原始網址、授權、下載日期，並用 ffprobe 檢查。
+Mixkit 和 Pixabay 有真人驗證，擋下自動下載，所以檔案由使用者從 Pixabay 下載後傳上來。
+授權：Pixabay Content License（https://pixabay.com/service/license-summary/ ，個別頁面沒能打開核對）。
+
+## 已收到
+| 檔案 | 原檔名 | 作者 | Pixabay 編號 | 收到日期 | 檢查 |
+|---|---|---|---|---|---|
+| coin_spin_1.mp3 | mrstokes302-spinning-coin-fx-mrstokes302-436951.mp3 | mrstokes302 | 436951 | 2026-12-26（UTC） | 6.91 秒，48 kHz 立體聲，讀得到；真正在轉的約 1.0–5.8 秒，偏小聲（−31.7 LUFS） |
+| tavern_1.mp3 | freesound_community-tavern_ambience_inside_laughter-73008.mp3 | freesound_community | 73008 | 2026-12-26（UTC） | 37.54 秒，24 kHz 立體聲，讀得到；16–20 秒、28 秒之後比較吵 |
+
+原始網址：從檔名只看得出編號，確切頁面網址待補（請使用者貼）。
+
+## 還沒收到
+使用者說杯子的兩個候選（Metal Cup Drop、Plastic cup falling on wooden table）都不行。
 下面是用搜尋找到的候選頁面，還沒聽過，也還沒逐一確認授權（Pixabay 頁面標示為 Pixabay Content License，下載時再核對）。
 
 | 音效（之後的檔名） | 候選 |
