@@ -12,6 +12,7 @@
 | `scene3d.py`、`storyboard.py`、`faces.py`、`craft.py` | 場景、骨架、手勢、質感。成圖一律經過 `craft.finish()`，回傳的彩色不要再轉灰階 |
 | `ep1_spill.py` | 打翻酒杯的分鏡圖 |
 | `ep1_spill_film.py` | 打翻酒杯到達叔的動畫（`info`／`one 格…`／`cut`；`STEP=2` 半格預覽，`STEP=1` 補滿） |
+| `ep1_road.py` | 回家路上的八格分鏡圖；`set_hand()` 可以把手擺正（握拳、手心朝上） |
 | `ep1_coin.py` | 轉硬幣、全黑、拿起、不見、全場驚呆 |
 
 ## 做法
