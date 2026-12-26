@@ -1,5 +1,7 @@
 # 《強化魔術》短影音系列
 
+- 做這個系列的任何事，先用專案 skill `strong-magic-video`（`.claude/skills/`）；使用者講的新規則加進那裡。
+
 - 出圖或出片前先讀 `docs/style-lock.md`：畫風已鎖定，使用者明確說要改才能動。
 - 目前進度和待辦在 `docs/ep1-progress.md`。
 - 第 1 集版本一的畫面已封存在 `renders/v1/`，不要刪或覆蓋；新劇情討論紀錄見 `docs/ep1-v1-saved.md`。
