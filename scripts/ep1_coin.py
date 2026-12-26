@@ -133,7 +133,10 @@ def render(frames, out):
     m, x = sb.load()
     cap, lady, youth = s3.cast(m, "cap", "lady", "youth")
     rot = Matrix.Rotation
-    s3.arena(.92, ((238, .8),) if LANTERN else ((112, 1.0), (238, .8)))
+    if LANTERN:                                             # 拿掉擋在那扇窗前面的吊燈
+        s3.arena(.92, ((238, .8),), ((5.4, 2.6, 9.3), (6.0, -7.0, 8.7), (-5.6, -6.8, 9.2)))
+    else:
+        s3.arena(.92)
     # 左邊那扇窗就是提燈的一個面：一片梯形玻璃加一圈框，大小照夜路第 0 格量的，放大 5 倍貼在牆上。
     # 鏡頭停在 5 倍距離時，畫面跟夜路第 0 格（鏡頭離燈 1 個單位）完全一樣，直接接過去。
     K, away = 5.0, Vector((math.cos(math.radians(112)), math.sin(math.radians(112)), 0))
@@ -430,6 +433,48 @@ def render(frames, out):
             o.animation_data_clear()
         sc.render.use_motion_blur = False
 
+    if os.environ.get("SAD"):                                # 分鏡用：全場驚呆後，鏡頭移到桌子另一頭沮喪的小菜，再到他身後的窗
+        air(END)
+        for o in [o for o in sc.objects if o.name.startswith(("table", "cloth", "rim", "board"))]:      # 跟打翻酒杯那段同一張長桌，小菜在左邊那頭
+            for v in o.data.vertices:
+                w = o.matrix_world @ v.co
+                if w.x < -1:
+                    w.x -= 4.52
+                    v.co = o.matrix_world.inverted() @ w
+        X, Y, Z = -5.9, -1.0, .84
+        at = s3.put(x, X, Y, s3.FLOOR + 4.1 * Z, Z, -7, True)
+        sb.aim(x, "neck", *at(.55, 2.50), Y)
+        sb.aim(x, "head", *at(1.15, 2.30), Y)
+        sb.arm(x, "L", at(.30, .75), at(.85, .30), at(1.25, .20), Y)
+        sb.arm(x, "R", at(.05, .75), at(.55, .28), at(.95, .18), Y)
+        s3.spin(x, 20)
+        faces.mouth(x, 0)
+        for side in "LR":
+            faces.grip(x, "relax", side=side)
+        s3.mug(0, 0, 0, kind="goblet")                      # 打翻的酒杯還倒在他面前
+        mug = next(o for o in reversed(sc.collection.objects[:]) if o.type == "EMPTY" and o.name.startswith("mug"))
+        bpy.context.view_layer.update()
+        T = rot(math.radians(20), 4, "Z") @ rot(math.radians(96), 4, "Y") @ Matrix.Scale(.62, 4)
+        low = min((T @ mug.matrix_world.inverted() @ k.matrix_world @ v.co).z for k in mug.children for v in k.data.vertices)
+        mug.matrix_world = Matrix.Translation((X + 1.45, -2.2, TOP + .005 - low)) @ T
+        bpy.context.view_layer.update()
+        level(1, .30)
+        board.hide_render = False
+        head = e.spot(x)
+        print("HEAD", head, "WINDOW", MO)
+        views = {1: ((-2.6, -10.8, 5.5), (-3.1, 0, 5.75), 37, (-3, -1, 6)),
+                 2: ((-4.55, -8.2, 5.75), (-4.85, 0, 5.85), 42, head),
+                 3: ((-4.35, -4.3, 6.75), MO + Vector((-.25, 0, -.35)), 38, MO)}
+        for n in frames:
+            pos, look, lens, foc = views[n]
+            pos, look, foc = Vector(pos), Vector(look), Vector(foc)
+            cam.location, cam.rotation_mode = pos, "XYZ"
+            cam.rotation_euler = (look - pos).to_track_quat("-Z", "Y").to_euler()
+            cam.data.lens, cam.data.dof.focus_distance, cam.data.dof.aperture_fstop = lens, (foc - pos).length, 1.2
+            s3.follow(e.behind(pos, look))
+            sc.render.filepath = f"{out}/sad{n}.png"
+            bpy.ops.render.render(write_still=True)
+        return
     for f in frames:
         t = f / FPS
         path = f"{out}/{f:04d}.png"
