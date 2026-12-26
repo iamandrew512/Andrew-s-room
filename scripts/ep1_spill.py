@@ -6,7 +6,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = f"{ROOT}/build/spill"
 NAMES = ["1 另一隻手拿出硬幣", "2 放進手心，握住", "3 沒人看，他氣了", "4 握著拳用力一甩",
-         "5 撞翻酒杯", "6 手撞開，硬幣掉出來", "7 大家看過來：看的是酒", "8 畫面不動，硬幣滾進來", "9 鏡頭跟著硬幣往右", "10 滾到達叔面前"]
+         "5 撞翻酒杯", "6 杯子倒下，鏡頭停住", "7 不動：大家低頭看酒", "8 還是不動：硬幣滾進來", "9 鏡頭跟著硬幣往右", "10 滾到達叔面前"]
 
 
 def render(todo):
@@ -139,11 +139,11 @@ def render(todo):
         for r, v in ((cap, .6), (lady, 0), (youth, .3)):
             faces.mouth(r, v)
 
-    def stare(q):
-        """全桌轉過來，低頭看酒杯。"""
-        s3.folk(cap, q.x - 1.75, 1.0, True, .80, lean=12, hand=(1.0, .5), turn=24); nod(cap, 26)
-        s3.folk(lady, q.x - .55, 2.3, True, .78, lean=10, hand=(.9, .5), turn=40); nod(lady, 24)
-        s3.folk(youth, q.x + 1.35, 1.7, False, .79, lean=12, hand=(1.0, .5), turn=26); nod(youth, 26, -1)
+    def stare(q, k=1):
+        """全桌轉過來，低頭看酒杯；k 是低頭多少，剛轉過來時還沒低頭。"""
+        s3.folk(cap, q.x - 1.75, 1.0, True, .80, lean=12 * k, hand=(1.0, .5), turn=24); nod(cap, 26 * k)
+        s3.folk(lady, q.x - .55, 2.3, True, .78, lean=10 * k, hand=(.9, .5), turn=40); nod(lady, 24 * k)
+        s3.folk(youth, q.x + 1.35, 1.7, False, .79, lean=12 * k, hand=(1.0, .5), turn=26); nod(youth, 26 * k, -1)
         for r, v in ((cap, .35), (lady, .5), (youth, .25)):
             faces.mouth(r, v)
 
@@ -192,7 +192,7 @@ def render(todo):
         place(V((0, 0, -9)), face, 0)
         if n < 5:
             cup(CUP, 0)
-        if n < 7:
+        if n < 6:
             chat()
         if n == 1:                                          # 另一隻手捏著硬幣，移到掌心上方
             cai(FRONT, ((-.15, 1.25), (-1.05, 1.95), (-1.45, 1.80)), lean=4, roll=UPR, rgrip=("pinch", None, 0))
@@ -242,17 +242,9 @@ def render(todo):
             splash(lip, -1)
             h = palm()
             shoot(n, CUP + V((-.10, -4.3, .75)), CUP + V((-.28, 0, .80)), CUP + V((0, 0, .3)), stop=.5)
-        elif n == 6:                                        # 手張開，硬幣掉出來
-            cai(((-1.05, 1.25), (-1.9, 1.05), (-2.45, 1.15)), REST, lean=15, head=(-1.1, 3.0), lgrip=("open", "relax", .35), rgrip=("fist", None, 0), roll=UPR + 90)
-            _, lip = cup(CUP + V((-.30, .22, 0)), 90, 14)
-            puddle((lip.x - .35, lip.y - .1), .42, .20)
-            h = palm()
-            q = V((h.x - .30, h.y - .22, TOP + .34))
-            place(q, rot(math.radians(28), 4, "Y") @ rot(math.radians(38), 4, "X") @ face, .32)
-            shoot(n, q + V((-.28, -3.6, .32)), q + V((-.30, 0, .22)), q, stop=.6)
         else:
             C = V((-.35, -1.75, TOP + .005))
-            stare(C)
+            stare(C, .05 if n == 6 else 1)
             _, lip = cup(C, 90, 24 if n == 7 else 16)
             puddle((lip.x - .25, lip.y - .22), .80, .55, drip=.9)
             s3.put(x, 9, 9, FLOOR + 4, K)
