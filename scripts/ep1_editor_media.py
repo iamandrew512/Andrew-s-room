@@ -84,7 +84,7 @@ def sounds():
     tail[:n] *= np.linspace(.45, 1, n)
     save("spin", level(cut(join([y[:need], tail], fade), 0, want + .33, .004, .3)))
     save("ding", level(cut(load(A + "coin_ding_1.mp3"), .035, 1.0, .002, .2)))
-    save("voice4", load(f"{ROOT}/renders/voice/旁白_第四版.wav", "volume=2.5dB,alimiter=limit=0.89:level=0"))
+    save("voice5", load(f"{ROOT}/renders/voice/旁白_第五版.wav", "volume=3dB,alimiter=limit=0.89:level=0"))
 
 if __name__ == "__main__":
     if sys.argv[1] == "sounds":

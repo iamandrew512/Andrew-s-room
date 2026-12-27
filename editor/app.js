@@ -86,9 +86,9 @@ function save(path,data){if(!store){say('沒有連上，改動不會存',1);retu
   return busy[path]=(async()=>{await 0;say('存檔中');let good=true;
     while(path in wait){const d=wait[path];delete wait[path];for(let k=0;;k++)try{const r=store.doc(path);d===null?await r.delete():await r.set(d);good=true;break}catch(e){good=false;if(k<2&&e?.code==='unavailable'&&!(path in wait)){await new Promise(q=>setTimeout(q,600+600*k));continue}break}}
     delete busy[path];if(!good)say('這次沒存到，再動一下試試',1);else if(!Object.keys(busy).length)say('已存檔');return good})()}
-/* 畫面長度變了，後面的聲音跟著畫面走 */
+/* 畫面長度變了，後面的聲音跟著畫面走；長的音效（滾動、旋轉）連速度一起跟，尾巴才對得到畫面 */
 function retime(fn){if(!ok())return;const list=[...audio(),...Object.values(I).filter(c=>c.kind==='sub'&&!c.link&&!c.del)],b=freeze(['film','mix',...list.map(c=>c.id)]),o=PL.F.out.map(q=>[...q]);fn();re();
-  if(follow){const n=PL.F.out,mv=x=>{for(let i=0;i<o.length;i++)if(x<o[i][1]||i===o.length-1){const d=o[i][1]-o[i][0];return n[i][0]+(d?(x-o[i][0])*(n[i][1]-n[i][0])/d:0)}};if(o.length===n.length)for(const c of list){const k=c.kind==='sub'?'ut':'t';c[k]=r3(mv(c[k]))}}
+  if(follow){const n=PL.F.out,mv=x=>{for(let i=0;i<o.length;i++)if(x<o[i][1]||i===o.length-1){const d=o[i][1]-o[i][0];return n[i][0]+(d?(x-o[i][0])*(n[i][1]-n[i][0])/d:0)}};if(o.length===n.length)for(const c of list){const k=c.kind==='sub'?'ut':'t',d=c.kind==='sfx'?Core.dur(c,I.mix):0,e=c.t+d;if(d>2)c.v=clamp(r2(c.v*d/(mv(e)-mv(c.t))),.5,2);c[k]=r3(mv(c[k]))}}
   commit(b)}
 
 /* ---- 移動、吸附、不重疊 ---- */
