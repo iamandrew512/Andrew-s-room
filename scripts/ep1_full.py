@@ -14,6 +14,7 @@ from ep1_coin import FPS, ROOT, sm
 
 STEP = 2
 B = f"{ROOT}/build"
+B_OUT = f"{B}/full"
 G0, G1 = (-(-round(v * FPS, 3) // STEP) * STEP for v in (c.GLOW, c.STOPPED))
 G0, G1 = int(G0), int(G1)
 FILM = [("open", n) for n in range(0, o.LAST, STEP)]
@@ -68,7 +69,7 @@ def frame(i):
     for a, z, text in SUBS:
         if a <= now < z and kind != "black":
             im = write(im, text, 45, 1027)
-    im.save(f"{B}/full/{i:04d}.png")
+    im.save(f"{B_OUT}/{i:04d}.png")
 
 
 if __name__ == "__main__":
