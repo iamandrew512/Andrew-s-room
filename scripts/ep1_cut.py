@@ -68,12 +68,12 @@ def blend(kind, a, b, u):
     return Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8))
 
 
-def write(img, text, size, y, fill=(250, 236, 200)):
+def write(img, text, size, y, fill=(250, 236, 200), soft=5):
     lay = Image.new("L", img.size, 0)
     d = ImageDraw.Draw(lay)
     for i, row in enumerate(text.split("\n")):
         d.text((img.width / 2, y + i * size * 1.4), row, font=font(size), fill=255, anchor="mm")
-    sh = lay.filter(ImageFilter.GaussianBlur(5)).point(lambda v: min(255, int(v * 2.2)))
+    sh = lay.filter(ImageFilter.GaussianBlur(soft)).point(lambda v: min(255, int(v * 2.2)))
     img = Image.composite(Image.new("RGB", img.size, (12, 9, 6)), img, sh)
     return Image.composite(Image.new("RGB", img.size, fill), img, lay)
 

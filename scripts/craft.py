@@ -485,16 +485,18 @@ COLS = [(9, 7, 5), (17, 13, 9), (62, 46, 27), (132, 104, 64), (196, 168, 116), (
 LUT = np.stack([np.interp(np.arange(4096) / 4095 * 255, STOPS, [c[i] for c in COLS]) for i in range(3)], 1).astype(np.float32)
 
 
-def finish(img, now=0.0, size=(1080, 1920)):
+def finish(img, now=0.0, size=(1080, 1920), base=None):
     """電影收尾：光暈滲進黑影邊緣、反差、紙紋、暗角、細顆粒。"""
     W, H = size
+    k = W / base if base else 1                                                 # base=720：放大輸出時光暈和紙紋等比例放大，質感跟 720 寬的預覽一樣
+    field = grain_field if k == 1 else lambda w, h, *a: np.asarray(Image.fromarray(grain_field(base, round(h / k), *a).astype(np.float32)).resize((w, h), Image.BICUBIC))
     g = np.asarray(img.convert("L").resize(size, Image.LANCZOS), np.float32) / 255
     small = Image.fromarray((np.clip(g, 0, 1) * 255).astype(np.uint8)).resize((W // 4, H // 4), Image.BILINEAR)
-    near = np.asarray(small.filter(ImageFilter.GaussianBlur(5)).resize(size, Image.BILINEAR), np.float32) / 255
-    far = np.asarray(small.filter(ImageFilter.GaussianBlur(26)).resize(size, Image.BILINEAR), np.float32) / 255
+    near = np.asarray(small.filter(ImageFilter.GaussianBlur(5 * k)).resize(size, Image.BILINEAR), np.float32) / 255
+    far = np.asarray(small.filter(ImageFilter.GaussianBlur(26 * k)).resize(size, Image.BILINEAR), np.float32) / 255
     g = g + (near ** 1.6) * .07 + (far ** 2.0) * .07                        # 光滲
-    streak = grain_field(W, H, 11, 340, 3) * .035 + grain_field(W, H, 5, 90, 8) * .02 + grain_field(W, H, 260, 9, 4) * .012     # 直橫紙絲
-    stain = grain_field(W, H, 330, 280, 5) * .26 + grain_field(W, H, 90, 84, 6) * .12 + grain_field(W, H, 26, 24, 7) * .05       # 水漬
+    streak = field(W, H, 11, 340, 3) * .035 + field(W, H, 5, 90, 8) * .02 + field(W, H, 260, 9, 4) * .012     # 直橫紙絲
+    stain = field(W, H, 330, 280, 5) * .26 + field(W, H, 90, 84, 6) * .12 + field(W, H, 26, 24, 7) * .05       # 水漬
     g = g * (1 + streak + stain)
     y, x = np.mgrid[0:H, 0:W].astype(np.float32)
     r = np.hypot((x / W - .5) / .66, (y / H - .45) / .66)
@@ -502,7 +504,7 @@ def finish(img, now=0.0, size=(1080, 1920)):
     g = np.clip(g * v * (1 + .012 * math.sin(now * 7.1)), 0, 1)
     g = g + (g * g * (3 - 2 * g) - g) * .45                                   # S 曲線
     rng = np.random.default_rng(int(now * 30) + 9)
-    fine = rng.normal(0, 1, (H // 2, W // 2)).astype(np.float32)
+    fine = rng.normal(0, 1, (round(H / k / 2), round(W / k / 2))).astype(np.float32)
     fine = np.asarray(Image.fromarray(fine).resize(size, Image.BILINEAR))
     g = np.clip(g + fine * .013 * (0.4 + g), 0, 1)
     return Image.fromarray(np.clip(LUT[(g * 4095).astype(np.int32)], 0, 255).astype(np.uint8))
