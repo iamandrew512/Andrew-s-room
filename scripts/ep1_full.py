@@ -26,6 +26,7 @@ RO = len(FILM) * STEP / FPS
 FILM += [("road", n) for n in range(0, int((r.SHUT + r.MORE) * FPS), STEP)]
 FILM += [("black", 0)] * 6
 J = SP + s.JOIN
+RISE = .42                                        # 開頭亮起來用的秒數（原片時間）
 LAND = RO + 17.01 + r.MORE                        # 硬幣落到小菜手心（ep1_road_film 算出來印的 land）
 VOICE = ep1_voice.plan(SP, J, CO, RO, LAND)
 SUBS = [(a, z + .12, t) for a, z, t in ep1_voice.times(VOICE)]
@@ -49,6 +50,10 @@ def frame(i):
         im = Image.new("RGB", (720, 1280))
     elif kind == "open":
         im = o.picture(n)
+        u = min((t + .06) / RISE, 1)                        # 從全黑亮起來，循環播放時接得上結尾的黑；硬幣先亮、光暈後亮
+        if u < 1:
+            q = np.asarray(im, np.float32) / 255
+            im = Image.fromarray((255 * u * q ** (1 + 1.6 * (1 - u))).astype(np.uint8))
     else:
         if kind == "spill":
             if t < s.JOIN + c.clinks()[0]:
