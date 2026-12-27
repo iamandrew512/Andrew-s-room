@@ -20,6 +20,7 @@ FLIP, TURN = 16.45, .95                  # 「自然就會靠過來。」手慢�
 SHUT = 17.75                             # 話講完，小菜接住、手一握，下一格直接切黑（不是淡出，不停留）
 END = SHUT + 1.2
 W0, W1, MORE = 6.25, 9.5, 1.0            # 使用者：伸拳頭放慢、伸到了停一下。影片的 6.25–9.5 秒演原本 6.25–8.5 秒的動作，之後整段晚 1 秒
+HAZE = .50, 1.55                         # 鏡頭退出提燈的光暈球之後，前面那層光暈花多久加滿
 SPEED, STRIDE = 1.45, 1.15               # 走路，跟舊版夜路一樣
 
 
@@ -242,6 +243,16 @@ def run(todo, S):
             for q, y in zip(o.data.polygons, ys):
                 q.material_index = int(y > min(ys) + .02)
 
+    # 提燈的光暈是一顆球：鏡頭在球裡看不到靠近鏡頭的那層，一退出來會整層突然出現。讓那層慢慢加上來，HAZE 之後跟原本一樣
+    hz = bpy.data.materials["glow_0.45"].node_tree
+    fac = next(q for q in hz.nodes if q.type == "MIX_SHADER").inputs["Fac"]
+    geo, amt, mul = (hz.nodes.new(q) for q in ("ShaderNodeNewGeometry", "ShaderNodeMapRange", "ShaderNodeMath"))
+    mul.operation = "MULTIPLY"
+    hz.links.new(geo.outputs["Backfacing"], amt.inputs["Value"])       # 背面（遠的那層）永遠是 1，正面（近的）從 0 到 1
+    hz.links.new(fac.links[0].from_socket, mul.inputs[0])
+    hz.links.new(amt.outputs[0], mul.inputs[1])
+    hz.links.new(mul.outputs[0], fac)
+
     for n in todo:
         t = acted(n / FPS) if os.environ.get("WARP") else n / FPS
         file = f"{OUT}/{n:04d}.png"
@@ -255,6 +266,7 @@ def run(todo, S):
         if near > 0:
             q = LA()
             pos, at, foc, lens = pos.lerp(q + V((0, -1.0, 0)), near), at.lerp(q, near), foc.lerp(q, near), lens + (46 - lens) * near
+        amt.inputs["To Min"].default_value = sm(t, *HAZE)
         side_v.default_value = .45 + .55 * sm(t, .05, .7)
         p, q = coin_at(t)
         face = rot(math.radians(-62), 4, "X")                 # 躺在手心，稍微朝鏡頭
