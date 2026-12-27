@@ -57,7 +57,8 @@ def mix(plan):
         s = tape[c["src"]][max(a, 0):max(a + n, 0)]
         x[max(-a, 0):max(-a, 0) + len(s)] = s[:n - max(-a, 0)]
         if abs(c["v"] - 1) > 1e-6:
-            x = raw(["-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-af", f"atempo={c['v']}"], x.tobytes())
+            r = subprocess.run(["node", f"{ROOT}/editor/stretch.js", str(c["v"]), str(SR)], input=x.tobytes(), capture_output=True, check=True)
+            x = np.frombuffer(r.stdout, np.float32)      # 跟預覽同一個變速；ffmpeg 的 atempo 會吃掉很短的聲音
         i = int(round(c["t"] * SR))
         x = x[:max(min(int(round((c["e"] - c["t"]) * SR)), len(y) - i), 0)]
         t = c["t"] + np.arange(len(x)) / SR
