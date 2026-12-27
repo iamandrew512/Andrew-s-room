@@ -129,7 +129,7 @@
   "cup": "cup.wav",
   "roll": "roll.wav",
   "spin": "spin.wav",
-  "ding": "ding.wav"
+  "slap": "slap.wav"
  },
  "items": [
   {
@@ -1011,19 +1011,19 @@
   {
    "id": "ding",
    "kind": "sfx",
-   "name": "叮",
-   "src": "ding",
+   "name": "硬幣落到手心",
+   "src": "slap",
    "seg": [
     [
      0,
-     0.965
+     0.244
     ]
    ],
    "t": 57.06,
    "ta": 0,
-   "tb": 0.015,
+   "tb": 0.004,
    "v": 1,
-   "vol": 0.35,
+   "vol": 0.5,
    "fi": 0.006,
    "fo": 0.03,
    "on": true,

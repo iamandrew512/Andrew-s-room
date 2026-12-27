@@ -21,7 +21,8 @@ V = [("v01", 1.75, "小菜把硬幣變不見了，", (0, 1.95)), ("v02", 3.85, "
      ("v21", 53.20, "所以，觀眾有了期待，", (58.54, 58.90), (59.35, 60.48)), ("v22", 55.42, "自然就會靠過來。", (60.88, 62.34))]
 GAP = {"v20": .85}                       # 最後要趕在硬幣落下前講完，這句中間的停頓縮一點
 SFX = [("flip", "翻硬幣", .61, .5, .75, .75), ("cup", "酒杯翻倒", 9.90, .8, .95, .95), ("roll", "硬幣滾動", round(f.SP + s.ENTER, 2), .45, round(f.J + c.STOP - f.SP - s.ENTER, 2), 9.4),
-       ("spin", "硬幣旋轉", 14.89, .4, 7.65, 7.65), ("ding", "叮", 57.06, .35, .95, .965)]
+       ("spin", "硬幣旋轉", 14.89, .4, 7.65, 7.65), ("ding", "硬幣落到手心", 57.06, .5, .24, .244)]
+SRC = {"ding": "slap"}                   # 使用者把最後的「叮」換成開頭那聲「啪」；編號不變，他拉好的位置才會留著
 R = f.RO
 # 動畫分段（原片秒數）。整支是一鏡到底，「轉場」就是運鏡
 FILM = [(0, "小菜變硬幣"), (3.83, "轉場：拉開看全桌"), (6.42, "又變一次、揮手"), (9.47, "酒杯倒下"), (10.83, "轉場：酒杯到硬幣"), (12.5, "硬幣滾、手指壓住"),
@@ -37,6 +38,6 @@ if __name__ == "__main__":
     A = lambda i, k, n, t, src, seg, **q: dict(dict(id=i, kind=k, name=n, src=src, seg=seg, t=t, ta=0, tb=0, v=1, vol=1, fi=.006, fo=.03, on=True, gap=1), **q)
     items = [A(v[0], "voice", "", v[1], "voice", v[3:], gap=GAP.get(v[0], 1)) for v in V]
     items += [dict(id="s" + v[0], kind="sub", of=v[0], text=v[2], link=True, so=0, eo=0, ut=0, ud=0) for v in V]
-    items += [A(i, "sfx", n, t, i, [[0, full]], vol=v, tb=round(full - l, 3)) for i, n, t, v, l, full in SFX]
+    items += [A(i, "sfx", n, t, SRC.get(i, i), [[0, full]], vol=v, tb=round(full - l, 3)) for i, n, t, v, l, full in SFX]
     json.dump(dict(id="ep1", title="強化魔術 第 1 集", fps=f.FPS // f.STEP, frames=len(f.FILM), cols=4, rows=6, fw=360, fh=640, film=[dict(a=a, n=n, v=1, h=0) for a, n in FILM],
-                   media=dict(voice="voice5.wav", **{q[0]: q[0] + ".wav" for q in SFX}), items=items), open(f"{f.ROOT}/editor/project.json", "w"), ensure_ascii=False, indent=1)
+                   media=dict(voice="voice5.wav", **{SRC.get(q[0], q[0]): SRC.get(q[0], q[0]) + ".wav" for q in SFX}), items=items), open(f"{f.ROOT}/editor/project.json", "w"), ensure_ascii=False, indent=1)
